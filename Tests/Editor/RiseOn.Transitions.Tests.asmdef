@@ -1,0 +1,31 @@
+{
+    "name": "RiseOn.Transitions.Tests",
+    "rootNamespace": "RiseOn.Transitions.Tests",
+    "references": [
+        "RiseOn.Transitions",
+        "LitMotion",
+        "RiseOn.Utils.LitMotion",
+        "RiseOn.Utils",
+        "RiseOn.Utils.Editor",
+        "RiseOn.Transitions.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "ODIN_INSPECTOR",
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "optionalUnityReferences": [
+        "TestAssemblies"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

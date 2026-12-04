@@ -16,6 +16,6 @@ namespace RiseOn.Transitions {
         /// </summary>
         Type TargetType { get; }
 
-        void Apply(float t);
+        void Apply(float t, TransitionContext context);
     }
 }

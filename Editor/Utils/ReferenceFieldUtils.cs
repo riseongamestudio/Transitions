@@ -18,7 +18,7 @@ namespace RiseOn.Transitions.Editor {
         /// </summary>
         public static void Draw(InspectorProperty property, Rect field, int id, string title, Action<Rect> pick) {
             var current = Event.current;
-            if (current.type is EventType.MouseDown && current.button is 0 && field.Contains(current.mousePosition)) {
+            if (current.type is EventType.MouseDown && current.button == 0 && field.Contains(current.mousePosition)) {
                 pick(field);
                 current.Use();
             }

@@ -14,6 +14,9 @@ namespace RiseOn.Transitions {
         }
 
         Bounds IInterpolation<Bounds>.Apply(Bounds a, Bounds b, float t) {
+            if (t == 0f) return a;
+            if (t == 1f) return b;
+
             return new(Vector3.LerpUnclamped(a.center, b.center, t), Vector3.LerpUnclamped(a.size, b.size, t));
         }
     }

@@ -14,6 +14,8 @@ namespace RiseOn.Transitions {
         [SerializeField, MinMaxSlider(0f, 1f, true)]
         private Vector2 range = new(0f, 1f);
 
+        [NonSerialized] private bool isReported;
+
         public CurveSource() { }
 
         public CurveSource(AnimationCurve curve, float start = 0f, float end = 1f) {
@@ -21,8 +23,15 @@ namespace RiseOn.Transitions {
             range = new Vector2(start, end);
         }
 
-        public float Evaluate(float t, object target) {
-            return curve.Evaluate(TransitionUtils.Remap(t, range.x, range.y));
+        public bool TryEvaluate(float t, object target, out float value) {
+            value = default;
+            if (curve == null) {
+                if (!isReported) TransitionLog.Once(ref isReported, "The Curve source has no curve; its consuming modifier contributes identity.");
+                return false;
+            }
+
+            value = curve.Evaluate(TransitionUtils.Remap(t, range.x, range.y));
+            return true;
         }
     }
 }

@@ -6,22 +6,14 @@ using UnityEngine;
 
 namespace RiseOn.Transitions {
     /// <summary>
-    /// One public property of the target (<see cref="Member"/>), its rest value, and the modifier that changes it along the clock.<br/>
-    /// On apply it hands the rest value to the modifier and writes what comes out; it is the only place that writes the member.<br/>
-    /// The rest value is the object's own: the value the member had before any transition first wrote it, kept until the object is destroyed; or, with <see cref="CustomRest"/>, the one typed in.
+    /// One public property of the target and the modifier contributing to its mix.<br/>
+    /// All nodes writing that member share one rest value and mix their current relative changes.
     /// </summary>
     [Serializable]
-    public sealed class TransitionProperty<T, V> : ITransitionNode<T>, IUntypedNode, IRestHolder<V> where T : class {
+    public sealed class TransitionProperty<T, V> : ITransitionNode<T>, IUntypedNode where T : class {
         // Picked when the property is added, and named by the Inspector's header.
         [SerializeField, HideInInspector]
         internal string member;
-
-        [Tooltip("Type the rest value in instead of taking the object's own: the value the member had before any transition first wrote it.")]
-        [SerializeField]
-        internal bool customRest;
-
-        [SerializeField, ShowIf(nameof(customRest)), Indent]
-        internal V rest;
 
         [SerializeReference, Required]
         private ITransitionModifier<T, V> modifier;
@@ -30,6 +22,7 @@ namespace RiseOn.Transitions {
         [NonSerialized] private PropertyInfo found;
         [NonSerialized] private bool isFound;
         [NonSerialized] private bool isReported;
+        [NonSerialized] private bool isModifierReported;
 
         public TransitionProperty() { }
 
@@ -45,19 +38,6 @@ namespace RiseOn.Transitions {
             set => modifier = value;
         }
 
-        /// <summary>
-        /// Whether <see cref="Rest"/> is used as typed; when false, the rest value is the object's own.
-        /// </summary>
-        public bool CustomRest {
-            get => customRest;
-            set => customRest = value;
-        }
-
-        public V Rest {
-            get => rest;
-            set => rest = value;
-        }
-
         string IUntypedNode.Name => member;
 
         // The modifier is kept as it is: one set up for T works on any type deriving from T, its target type being contravariant.
@@ -68,11 +48,15 @@ namespace RiseOn.Transitions {
             var modifierType = typeof(ITransitionModifier<,>).MakeGenericType(target, typeof(V));
             if (modifier != null && !modifierType.IsInstanceOfType(modifier)) return null;
 
-            var copy = Activator.CreateInstance(typeof(TransitionProperty<,>).MakeGenericType(target, typeof(V)), MemberAccess.GetId(target, property), modifier);
-            var rested = (IRestHolder<V>)copy;
-            rested.CustomRest = customRest;
-            rested.Rest = rest;
-            return copy;
+            return Activator.CreateInstance(typeof(TransitionProperty<,>).MakeGenericType(target, typeof(V)), MemberAccess.GetId(target, property), modifier);
+        }
+
+        void IUntypedNode.Release(object target, object owner) {
+            TransitionMixer.Release(owner, this, target);
+        }
+
+        void IUntypedNode.ReleaseAll(object owner) {
+            TransitionMixer.ReleaseNode(owner, this);
         }
 
         void IUntypedNode.ListWrites(object target, ICollection<(object Instance, PropertyInfo Member)> writes) {
@@ -80,31 +64,31 @@ namespace RiseOn.Transitions {
             if (property != null && property.PropertyType == typeof(V)) writes.Add((target, property));
         }
 
-        // The slot is made on the first write even with a rest typed in, as it also keeps the access bound to the object.
-        public void Apply(T target, float t) {
-            var property = Find();
+        public void Apply(T target, float t, TransitionContext context) {
+            var property = Find(this);
             if (property == null) return;
 
-            var slot = TransitionRestHub.GetProperty<T, V>(target, property);
-            var start = customRest ? rest : slot.Rest;
-            slot.Access.Set(target, modifier == null ? start : modifier.Apply(start, t, target));
-        }
+            // Even Apply(1) captures rest before the modifier is evaluated; T and V avoid building a type at runtime.
+            var slot = TransitionMixer.GetProperty<T, V>(target, property);
+            if (modifier == null && !isModifierReported) TransitionLog.Once(ref isModifierReported, $"The {typeof(T).Name}.{member} node has no modifier; its contribution is identity.");
+            slot.Submit(target, this, context.Owner, modifier == null || t >= 1f ? default : modifier.Evaluate(t, target), context.Scope, context.Generation);
 
-        // The member is looked up on T, not on the object's own type, so it is the one listed in the Inspector and kept by the linker.
-        private PropertyInfo Find() {
-            if (isFound && member == foundMember) return found;
+            // Resolve on T, as the Inspector and linker do.
+            static PropertyInfo Find(TransitionProperty<T, V> node) {
+                if (node.isFound && node.member == node.foundMember) return node.found;
 
-            isFound = true;
-            foundMember = member;
-            found = MemberAccess.Find(typeof(T), member);
-            if (found == null) {
-                TransitionLog.Once(ref isReported, $"{typeof(T).Name} has no single public property \"{member}\" with a public get and set; it is skipped.");
-            } else if (found.PropertyType != typeof(V)) {
-                TransitionLog.Once(ref isReported, $"{typeof(T).Name}.{member} is {found.PropertyType.Name}, not {typeof(V).Name}; it is skipped.");
-                found = null;
+                node.isFound = true;
+                node.foundMember = node.member;
+                node.found = MemberAccess.Find(typeof(T), node.member);
+                if (node.found == null) {
+                    if (!node.isReported) TransitionLog.Once(ref node.isReported, $"{typeof(T).Name} has no single public property \"{node.member}\" with a public get and set; it is skipped.");
+                } else if (node.found.PropertyType != typeof(V)) {
+                    if (!node.isReported) TransitionLog.Once(ref node.isReported, $"{typeof(T).Name}.{node.member} is {node.found.PropertyType.Name}, not {typeof(V).Name}; it is skipped.");
+                    node.found = null;
+                }
+
+                return node.found;
             }
-
-            return found;
         }
     }
 }

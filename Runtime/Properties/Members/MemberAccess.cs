@@ -3,12 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
-using UnityEngine.Scripting;
+using System.Text.RegularExpressions;
 
 namespace RiseOn.Transitions {
     /// <summary>
     /// Finds the public properties transitions reach by name, and binds their access to one object: those a property writes, with a public get and set, and those a branch follows, with a public get and an object as value.<br/>
-    /// A name resolves as it does in C# on the type declared: a property hidden with <c>new</c> gives way to the most derived one, an override of only one accessor to the property it overrides, and two interfaces declaring the name, neither hiding the other, reach neither.<br/>
+    /// A public declaration in a derived class or interface hides the same name in its base types, while non-public members do not hide it from outside code.<br/>
+    /// An override of only one accessor resolves to the property it overrides, and two interfaces declaring the name, neither hiding the other, reach neither.<br/>
     /// What a name alone does not reach, a cast does in C#; here it is named with the type declaring it, as <c>IA/Value</c>.
     /// </summary>
     internal static class MemberAccess {
@@ -71,10 +72,41 @@ namespace RiseOn.Transitions {
         }
 
         /// <summary>
-        /// A node's name as the Inspector shows it, written as C# writes a member of an interface: <c>IA.Value</c> for <c>IA/Value</c>.
+        /// A node's name as the Inspector shows it, written as C# writes a member of an interface: <c>IA.Value</c> for <c>IA/Value</c>, or <c>None</c> when no member or path is selected.
         /// </summary>
-        public static string GetDisplayName(string id) {
-            return id.Replace(DeclaringSeparator, '.');
+        public static string GetDisplayName(string id, Type type = null) {
+            if (string.IsNullOrEmpty(id)) return "None";
+
+            if (type == null) return Regex.Replace(id, @"(?:[\w]+:)+", string.Empty).Replace(DeclaringSeparator, '.');
+
+            var names = id.Split(PathSeparator);
+            for (var i = 0; i < names.Length; i++) {
+                var memberId = names[i];
+                var shortName = GetDisplayName(memberId);
+                var matches = List(type).Concat(ListReadable(type)).Select(member => GetId(type, member)).Distinct();
+                names[i] = matches.Count(candidate => GetDisplayName(candidate) == shortName) > 1 ? GetFullName(memberId) : shortName;
+                var found = Find(type, memberId) ?? FindReadable(type, memberId);
+                if (found == null) break;
+
+                type = found.PropertyType;
+            }
+
+            return string.Join(PathSeparator.ToString(), names);
+        }
+
+        public static string GetFullName(string id, Type type = null) {
+            if (type == null) return id.Replace(':', '.').Replace(DeclaringSeparator, '.');
+
+            var names = id.Split(PathSeparator);
+            for (var i = 0; i < names.Length; i++) {
+                var found = Find(type, names[i]) ?? FindReadable(type, names[i]);
+                names[i] = found == null ? GetFullName(names[i]) : $"{found.DeclaringType.FullName}.{found.Name}";
+                if (found == null) break;
+
+                type = found.PropertyType;
+            }
+
+            return string.Join(PathSeparator.ToString(), names);
         }
 
         /// <summary>
@@ -111,13 +143,13 @@ namespace RiseOn.Transitions {
         }
 
         /// <summary>
-        /// Reads <paramref name="property"/>, one a branch follows, on the object passed: through a delegate bound to <paramref name="target"/> once when it is a Unity object, through reflection holding nothing of it otherwise.
+        /// Reads a reference property without constructing generic types: a covariant delegate for Unity objects, cached reflection for other objects.
         /// </summary>
         public static Func<object, object> BindReadable(object target, PropertyInfo property) {
             if (target is not UnityEngine.Object) return property.GetValue;
 
-            var getter = (IGetter)Activator.CreateInstance(typeof(Getter<>).MakeGenericType(property.PropertyType), target, property);
-            return getter.Get;
+            var getter = (Func<object>)Delegate.CreateDelegate(typeof(Func<object>), target, property.GetGetMethod());
+            return _ => getter();
         }
 
         /// <summary>
@@ -155,7 +187,7 @@ namespace RiseOn.Transitions {
                 names.Add(body == null ? property.Name : GetId(body.Type, property));
             }
 
-            if (names.Count is 0 || body is not ParameterExpression) {
+            if (names.Count == 0 || body is not ParameterExpression) {
                 throw new ArgumentException($"Expected properties of the target, such as target => target.alpha, but got {path}.", nameof(path));
             }
 
@@ -174,10 +206,12 @@ namespace RiseOn.Transitions {
             var name = id.Substring(separator + 1);
             if (separator >= 0) {
                 var declaring = id.Substring(0, separator);
-                return ListCastTypes(type)
-                    .Where(candidate => GetDeclaringName(candidate) == declaring)
+                var matches = ListCastTypes(type)
+                    .Where(candidate => GetDeclaringName(candidate) == declaring || GetDeclaringName(candidate, false) == declaring)
                     .SelectMany(candidate => candidate.GetProperties(PropertyFlags))
-                    .FirstOrDefault(property => property.Name == name && isUsable(property));
+                    .Where(property => property.Name == name && isUsable(property))
+                    .Take(2).ToArray();
+                return matches.Length == 1 ? matches[0] : null;
             }
 
             if (type.IsInterface && List(type, IsPlain).Count(property => property.Name == name) > 1) return null;
@@ -191,46 +225,58 @@ namespace RiseOn.Transitions {
             }
         }
 
-        // The short name, its type arguments included: IBadge<Int32>. It holds neither separator, so it fits in a path.
-        private static string GetDeclaringName(Type type) {
-            if (!type.IsGenericType) return type.Name;
+        // Colons keep namespace qualifiers separate from path separators.
+        private static string GetDeclaringName(Type type, bool qualified = true) {
+            if (type.IsGenericParameter) return type.Name;
 
-            var name = type.Name.Substring(0, type.Name.IndexOf('`'));
-            return $"{name}<{string.Join(",", type.GetGenericArguments().Select(GetDeclaringName))}>";
+            return Format(type, type.GetGenericArguments(), qualified);
+
+            static string Format(Type type, Type[] arguments, bool qualified) {
+                var declaring = type.DeclaringType;
+                var inherited = declaring == null ? 0 : declaring.GetGenericArguments().Length;
+                var prefix = !qualified ? string.Empty : declaring != null ? Format(declaring, arguments, true) + "+" : string.IsNullOrEmpty(type.Namespace) ? string.Empty : type.Namespace.Replace('.', ':') + ":";
+                var arity = type.Name.IndexOf('`');
+                var name = arity < 0 ? type.Name : type.Name.Substring(0, arity);
+                var count = type.GetGenericArguments().Length - inherited;
+                if (count == 0) return prefix + name;
+
+                return $"{prefix}{name}<{string.Join(",", arguments.Skip(inherited).Take(count).Select(argument => GetDeclaringName(argument, qualified)))}>";
+            }
         }
 
         private static IEnumerable<PropertyInfo> List(Type type, Func<PropertyInfo, bool> isUsable) {
-            return type.IsInterface ? ListOfInterface(type, isUsable) : ListOfClass(type, isUsable);
+            var declarations = ListTypes(type)
+                .SelectMany(declaring => declaring.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
+                .ToArray();
+            return declarations.OfType<PropertyInfo>()
+                .Where(property => property.GetAccessors().All(accessor => !accessor.IsStatic) && isUsable(property))
+                .Where(property => !declarations.Any(member => member.Name == property.Name
+                    && member.DeclaringType != property.DeclaringType
+                    && IsDeclaredDescendant(member.DeclaringType, property.DeclaringType)
+                    && !IsUnusableOverride(member, isUsable)));
 
-            // A property is hidden only by an interface extending the one declaring it; two parents apart both stay.
-            static IEnumerable<PropertyInfo> ListOfInterface(Type type, Func<PropertyInfo, bool> isUsable) {
-                var declarings = type.GetInterfaces().Prepend(type).ToList();
-                return declarings
-                    .SelectMany(declaring => declaring.GetProperties(PropertyFlags))
-                    .Where(property => isUsable(property) && !declarings.Any(other => IsHiddenBy(property, other)));
-            }
+            static bool IsDeclaredDescendant(Type type, Type ancestor) {
+                if (ancestor.IsInterface) return type.GetInterfaces().Contains(ancestor);
 
-            static bool IsHiddenBy(PropertyInfo property, Type other) {
-                return other != property.DeclaringType && property.DeclaringType.IsAssignableFrom(other) && other.GetProperties(PropertyFlags).Any(hiding => hiding.Name == property.Name);
-            }
-        }
-
-        private static IEnumerable<PropertyInfo> ListOfClass(Type type, Func<PropertyInfo, bool> isUsable) {
-            var names = new HashSet<string>();
-            for (var declaring = type; declaring != null; declaring = declaring.BaseType) {
-                foreach (var property in declaring.GetProperties(PropertyFlags)) {
-                    if (names.Contains(property.Name)) continue;
-
-                    if (isUsable(property)) {
-                        names.Add(property.Name);
-                        yield return property;
-                    } else if (!IsOverride(property)) {
-                        names.Add(property.Name);
-                    }
+                for (var current = type.BaseType; current != null; current = current.BaseType) {
+                    if (current == ancestor) return true;
                 }
+
+                return false;
             }
 
-            static bool IsOverride(PropertyInfo property) {
+            static IEnumerable<Type> ListTypes(Type type) {
+                if (type.IsInterface) return type.GetInterfaces().Prepend(type);
+
+                var types = new List<Type>();
+                for (var declaring = type; declaring != null; declaring = declaring.BaseType) types.Add(declaring);
+                return types;
+            }
+
+            static bool IsUnusableOverride(MemberInfo member, Func<PropertyInfo, bool> isUsable) {
+                var property = member as PropertyInfo;
+                if (property == null || isUsable(property)) return false;
+
                 var accessor = property.GetGetMethod() ?? property.GetSetMethod();
                 return accessor != null && accessor.GetBaseDefinition().DeclaringType != accessor.DeclaringType;
             }
@@ -248,27 +294,7 @@ namespace RiseOn.Transitions {
         }
 
         private static bool IsPlain(PropertyInfo property) {
-            return property.GetIndexParameters().Length is 0 && !property.IsDefined(typeof(ObsoleteAttribute), true);
-        }
-
-        private interface IGetter {
-            object Get(object target);
-        }
-
-        // Made for the property's own type, so the delegate matches its getter exactly, as PropertyAccess binds its own.
-        // Only made through reflection, so the constructor is kept from stripping by hand.
-        private sealed class Getter<V> : IGetter where V : class {
-            private readonly Func<V> getter;
-
-            [Preserve]
-            public Getter(object target, PropertyInfo property) {
-                getter = (Func<V>)Delegate.CreateDelegate(typeof(Func<V>), target, property.GetGetMethod());
-            }
-
-            // The target is the one the delegate is bound to.
-            public object Get(object target) {
-                return getter();
-            }
+            return !property.PropertyType.IsByRef && property.GetIndexParameters().Length == 0 && !property.IsDefined(typeof(ObsoleteAttribute), true);
         }
     }
 }

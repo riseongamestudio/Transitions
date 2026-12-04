@@ -22,9 +22,9 @@ namespace RiseOn.Transitions.Editor {
         }
 
         protected override void DrawPropertyLayout(GUIContent label) {
-            var single = FindSingleLineField();
+            var single = FindSingleLineField(this);
             if (single != null) {
-                DrawInline(label, single);
+                DrawInline(this, label, single);
                 return;
             }
 
@@ -39,14 +39,17 @@ namespace RiseOn.Transitions.Editor {
 
             GUIHelper.PushIndentLevel(0);
             if (hasChildren) {
+                var wasExpanded = Property.State.Expanded;
+                var alt = Event.current.alt;
                 Property.State.Expanded = label != null
                     ? SirenixEditorGUI.Foldout(ref prefix, id, label, Property.State.Expanded, true)
                     : SirenixEditorGUI.Foldout(ref field, id, GUIContent.none, Property.State.Expanded, false);
+                if (alt && wasExpanded != Property.State.Expanded) Section.SetExpandedRecursively(Property, Property.State.Expanded);
             } else if (label != null) {
                 GUI.Label(prefix, label);
             }
 
-            ReferenceFieldUtils.Draw(Property, field, id, GetName(value), Pick);
+            ReferenceFieldUtils.Draw(Property, field, id, GetName(value), (under) => Pick(this, under));
             GUIHelper.PopIndentLevel();
 
             if (serialized != null) EditorGUI.EndProperty();
@@ -58,54 +61,54 @@ namespace RiseOn.Transitions.Editor {
             }
 
             SirenixEditorGUI.EndFadeGroup();
-        }
 
-        // The block's one field when it is its only one and Unity draws it on one line; null otherwise, the block drawn as any reference field.
-        private InspectorProperty FindSingleLineField() {
-            if (Property.ValueEntry.WeakSmartValue == null || Property.Children.Count != 1) return null;
+            // The block's one field when it is its only one and Unity draws it on one line; null otherwise, the block drawn as any reference field.
+            static InspectorProperty FindSingleLineField(TransitionBlockAttributeDrawer @this) {
+                if (@this.Property.ValueEntry.WeakSmartValue == null || @this.Property.Children.Count != 1) return null;
 
-            var field = Property.Children[0];
-            var type = field.ValueEntry?.TypeOfValue;
-            if (type == null) return null;
+                var field = @this.Property.Children[0];
+                var type = field.ValueEntry?.TypeOfValue;
+                if (type == null) return null;
 
-            return RectFieldUtils.CanDraw(type) ? field : null;
-        }
+                return RectFieldUtils.CanDraw(type) ? field : null;
+            }
 
-        // The label, then the value column in two halves: the block, then its one field.
-        // Drawn in rects worked out here rather than by the layout, as the Ease row is, so the halves line up to the pixel from row to row.
-        private void DrawInline(GUIContent label, InspectorProperty field) {
-            var row = EditorGUILayout.GetControlRect();
-            var value = SirenixEditorGUI.PrefixRect(row, label, out var prefix);
-            if (label != null) GUI.Label(prefix, label);
+            // The label, then the value column in two halves: the block, then its one field.
+            // Drawn in rects worked out here rather than by the layout, as the Ease row is, so the halves line up to the pixel from row to row.
+            static void DrawInline(TransitionBlockAttributeDrawer @this, GUIContent label, InspectorProperty field) {
+                var row = EditorGUILayout.GetControlRect();
+                var value = SirenixEditorGUI.PrefixRect(row, label, out var prefix);
+                if (label != null) GUI.Label(prefix, label);
 
-            RectFieldUtils.Split(value, out var left, out var right);
-            var id = GUIUtility.GetControlID(FocusType.Keyboard, left);
-            GUIHelper.PushIndentLevel(0);
-            ReferenceFieldUtils.Draw(Property, left, id, GetName(Property.ValueEntry.WeakSmartValue), Pick);
-            RectFieldUtils.Draw(field, right);
-            GUIHelper.PopIndentLevel();
-        }
+                RectFieldUtils.Split(value, out var left, out var right);
+                var id = GUIUtility.GetControlID(FocusType.Keyboard, left);
+                GUIHelper.PushIndentLevel(0);
+                ReferenceFieldUtils.Draw(@this.Property, left, id, GetName(@this.Property.ValueEntry.WeakSmartValue), (under) => Pick(@this, under));
+                RectFieldUtils.Draw(field, right);
+                GUIHelper.PopIndentLevel();
+            }
 
-        // The block's registry name, or its class name without the generic arguments.
-        private static string GetName(object value) {
-            if (value == null) return "None";
+            // The block's registry name, or its class name without the generic arguments.
+            static string GetName(object value) {
+                if (value == null) return "None";
 
-            var type = value.GetType();
-            var name = type.GetCustomAttribute<TypeRegistryItemAttribute>()?.Name;
-            if (!string.IsNullOrEmpty(name)) return name;
+                var type = value.GetType();
+                var name = type.GetCustomAttribute<TypeRegistryItemAttribute>()?.Name;
+                if (!string.IsNullOrEmpty(name)) return name;
 
-            return type.IsGenericType ? type.Name[..type.Name.IndexOf('`')] : type.Name;
-        }
+                return type.IsGenericType ? type.Name[..type.Name.IndexOf('`')] : type.Name;
+            }
 
-        // The picker, under the field, untitled: the field's name above it already says what is picked.
-        private void Pick(Rect under) {
-            GenericTypePicker.Pick(under, Property.ValueEntry.BaseValueType, Attribute, Assign, string.Empty);
-        }
+            // The picker uses the field's title.
+            static void Pick(TransitionBlockAttributeDrawer @this, Rect under) {
+                GenericTypePicker.Pick(under, @this.Property.ValueEntry.BaseValueType, @this.Attribute, (type) => Assign(@this, type), @this.Property.NiceName);
+            }
 
-        // The value changes on the Inspector's next repaint, which is made to happen now.
-        private void Assign(Type type) {
-            Property.Tree.DelayActionUntilRepaint(() => Property.ValueEntry.WeakSmartValue = type == null ? null : Activator.CreateInstance(type));
-            InternalEditorUtility.RepaintAllViews();
+            // The value changes on the Inspector's next repaint, which is made to happen now.
+            static void Assign(TransitionBlockAttributeDrawer @this, Type type) {
+                @this.Property.Tree.DelayActionUntilRepaint(() => @this.Property.ValueEntry.WeakSmartValue = type == null ? null : Activator.CreateInstance(type));
+                InternalEditorUtility.RepaintAllViews();
+            }
         }
     }
 }

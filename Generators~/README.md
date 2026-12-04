@@ -2,29 +2,20 @@
 
 [← RiseOn.Transitions](../README.md)
 
-Mã nguồn của `Runtime/Generators/RiseOn.Transitions.Generators.dll`: bộ sinh registry
-operation (`OperationRegistryGenerator`) và analyzer (`OperationAnalyzer`). Xem việc chúng
-làm ở [Operation](../Runtime/Operations/README.md).
-
-Thư mục có `~` ở cuối nên Unity không nạp; Unity chỉ nạp DLL đã build. DLL nằm trong
-`Runtime/` và mang nhãn `RoslynAnalyzer`, nên Unity chạy nó trên assembly `RiseOn.Transitions`
-và mọi assembly tham chiếu tới.
+Unity bỏ qua thư mục có dấu ~; chỉ nạp DLL ở Runtime/Generators có nhãn RoslynAnalyzer.
+DLL sinh registry cho assembly tham chiếu pack và chạy analyzer kiểm tra operation.
+Xem [quy tắc phân giải](../Runtime/Operations/README.md).
 
 ## Build lại
 
-Cần .NET SDK 6 trở lên.
+Với SDK: `dotnet build "Generators~" -c Release`.
+Không có SDK có thể gọi csc.dll của Unity bằng NetCoreRuntime/dotnet.exe, dùng
+-target:library, -nostdlib+, tham chiếu netstandard2.0, Microsoft.CodeAnalysis 4.3.0,
+Microsoft.CodeAnalysis.CSharp 4.3.0, System.Collections.Immutable 6.0.0 và System.Memory.
+Unity 6000.3.19f1 chỉ kèm facade netstandard 2.1 trong NetStandard; để xuất DLL thực sự
+tham chiếu 2.0, dùng reference netstandard.library 2.0.3 trong NuGet cache.
 
-```bash
-dotnet build "Generators~" -c Release
-```
-
-DLL ghi thẳng đè lên `Runtime/Generators/`, rồi Unity biên dịch lại các assembly liên
-quan. File `.meta` của DLL giữ nguyên, nên nhãn và GUID không đổi.
-
-## Ràng buộc
-
-- Tham chiếu `Microsoft.CodeAnalysis.CSharp` **4.3.0**, bản Roslyn mà Unity 6000.3 dùng.
-  Tham chiếu bản mới hơn thì Unity không nạp được DLL.
-- Target `netstandard2.0`, không phụ thuộc DLL nào khác.
-- `.meta` của DLL: nhãn `RoslynAnalyzer`, bỏ mọi nền tảng (kể cả Editor), không kiểm tham
-  chiếu. Tạo lại `.meta` thì đặt lại đủ ba điều này.
+Giữ tên assembly RiseOn.Transitions.Generators, xuất đè DLL trong Runtime/Generators.
+Target netstandard2.0; tham chiếu Roslyn mới hơn 4.3.0 có thể không nạp được ở Unity.
+Giữ nguyên .meta của DLL: GUID, nhãn RoslynAnalyzer, tắt mọi platform và kiểm tra
+reference đều là cấu hình cần thiết cho Unity nhận nó là analyzer.

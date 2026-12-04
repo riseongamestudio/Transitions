@@ -10,11 +10,11 @@ using UnityEngine;
 
 namespace RiseOn.Transitions.Editor {
     /// <summary>
-    /// Draws a None target, which the + button leaves when its pick is dropped, as Odin draws an empty reference field, whose click picks it the same way: a GameObject beside the field, then the type to target it as.<br/>
+    /// Draws a None target, added by selecting the None row rather than canceling the picker, as Odin draws an empty reference field, whose click picks it the same way: a GameObject beside the field, then the type to target it as.<br/>
     /// Odin's own picker for it cannot build a <see cref="TransitionTarget{T}"/>.
     /// </summary>
     [DrawerPriority(0, 0, 2001)]
-    public sealed class NoneTargetDrawer : OdinValueDrawer<ITransitionTarget> {
+    internal sealed class NoneTargetDrawer : OdinValueDrawer<ITransitionTarget> {
         protected override bool CanDrawValueProperty(InspectorProperty property) {
             return property.ValueEntry.WeakSmartValue == null;
         }
@@ -27,16 +27,16 @@ namespace RiseOn.Transitions.Editor {
             if (serialized != null) EditorGUI.BeginProperty(row, GUIContent.none, serialized);
 
             if (label != null) GUI.Label(prefix, label);
-            ReferenceFieldUtils.Draw(Property, field, id, "None", ShowPicker);
+            ReferenceFieldUtils.Draw(Property, field, id, "None", (field) => ShowPicker(this, field));
 
             if (serialized != null) EditorGUI.EndProperty();
-        }
 
-        private void ShowPicker(Rect field) {
-            ChoiceSearchWindow.Open(field, "Target", TargetTypeUtils.ListHierarchyChoices(Property.Tree.WeakTargets[0] as Object), ((Object Holder, Type Type) choice) => {
-                Property.Tree.DelayActionUntilRepaint(() => Property.ValueEntry.WeakSmartValue = TargetTypeUtils.Create(choice.Type, choice.Holder));
-                InternalEditorUtility.RepaintAllViews();
-            });
+            static void ShowPicker(NoneTargetDrawer @this, Rect field) {
+                ChoiceSearchWindow.Open(field, "Target", TargetTypeUtils.ListHierarchyChoices(@this.Property.Tree.WeakTargets[0] as Object), ((Object Holder, Type Type) choice) => {
+                    @this.Property.Tree.DelayActionUntilRepaint(() => @this.Property.ValueEntry.WeakSmartValue = TargetTypeUtils.Create(choice.Type, choice.Holder));
+                    InternalEditorUtility.RepaintAllViews();
+                });
+            }
         }
     }
 }

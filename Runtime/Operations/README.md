@@ -2,74 +2,59 @@
 
 [← Lớp nền](../README.md)
 
-C# không có phép cộng, nhân chung cho mọi kiểu, nên khối cần cộng, nhân hay nội suy
-một `V` lấy phép đó từ một lớp cài operation của `V`.
+Operation tách phép toán trên kiểu giá trị khỏi modifier/source. Lấy phép đang dùng qua
+`Operation<Contract>.Instance`; kết quả là `null` khi không có bản cài.
 
-| Contract | Hàm | Dùng bởi |
-|---|---|---|
-| `IAddition<V>` | `V Apply(V a, V b)` | `Addition`, `Sum` |
-| `IMultiplication<V>` | `V Apply(V a, V b)` | `Multiplication`, `Product` |
-| `IInterpolation<V>` | `V Apply(V a, V b, float t)`, không kẹp `t` | `Tween`, `Blend` |
+## Độ chính xác và đơn vị kênh
 
-Tất cả kế thừa `IOperation`. Khối lấy bản đang dùng qua
-`Operation<IAddition<V>>.Instance`, `null` khi chưa ai cài.
+`IAffine.Read`, delta của `IAffine.Offset` và các kênh velocity dùng **double**.
+Mix đọc `x0 = Read(rest, c)`, tính trực tiếp `delta = (sign * A - 1) * x0 + B`, rồi
+gọi `Offset(value, c, delta)` trên bản sao rest đang ghi từng kênh. Không tính giá trị
+tuyệt đối qua double rồi trừ rest vì có thể mất phần cộng nhỏ.
 
-## Có sẵn
+`Offset` của float/double cộng delta vào kênh gốc. Với int, long, Vector2Int,
+Vector3Int và RectInt, nó cộng **delta đã làm tròn tới số chẵn gần nhất** vào số nguyên
+gốc, rồi kẹp miền kiểu trước khi ép kiểu. Rest long ngoài **±2^53** vẫn giữ chính xác
+khi cộng delta nhỏ, kể cả nhiều root cộng dồn. Phần tính hệ số, nguồn và delta vẫn dùng
+double, nên các giá trị lớn đọc qua `Read` hoặc delta lớn vẫn chịu giới hạn của double.
 
-`float`, `double`, `int`, `long`, `Vector2/3/4`, `Vector2Int/3Int`, `Color`, `Color32`,
-`Rect`, `RectInt`, `Bounds`: đủ ba phép, nhân theo từng thành phần. Kiểu nguyên làm tròn
-khi nội suy. `Quaternion`: không có cộng; nhân là ghép xoay, nội suy là `SlerpUnclamped`.
+`Color` và `Color32` dùng cùng đơn vị chuẩn hóa **0..1**: byte 255 tương ứng 1, trắng
+là identity của phép nhân. Offset Color32 tính `byte + delta * 255` trong đơn vị byte,
+làm tròn tới số chẵn gần nhất rồi kẹp 0..255. Color HDR có thể nằm ngoài khoảng chuẩn hóa.
 
-## Cài cho kiểu mới
+Nội suy int, long, Vector2Int, Vector3Int và RectInt trả đúng giá trị gốc khi hai đầu
+bằng nhau hoặc tại `t = 0/1`. Phần giữa tính bằng decimal:
+`(decimal)from + ((decimal)to - (decimal)from) * (decimal)(double)t`, làm tròn tới số
+chẵn gần nhất và kẹp miền kiểu trước khi ép kiểu. Decimal giữ đủ mọi hiệu giữa hai long,
+kể cả ngoài ±2^53; ngoại suy kẹp thay vì tràn vòng. Phép cộng/nhân số nguyên riêng lẻ
+vẫn theo quy tắc số học C# của kiểu lưu trữ.
 
-Viết một lớp cài contract, đặt ở assembly nào cũng được:
+Thứ tự kênh affine khớp ValueAxes: x/y/z/w, r/g/b/a, hoặc x/y/width/height.
+Bounds có sáu kênh nên không hỗ trợ affine tối đa bốn kênh. Quaternion dùng log góc
+ngắn nhất theo radian và phép áp `value * rotation`; không có phép cộng quaternion.
 
-```csharp
-public sealed class BoolOperations : IInterpolation<bool> {
-    public bool Apply(bool a, bool b, float t) {
-        return t < .5f ? a : b;
-    }
-}
-```
+## Mở rộng và cắt code
 
-Không cần đăng ký, không cần `[Preserve]`. Bộ sinh code của pack chạy trên mọi assembly
-tham chiếu pack, viết sẵn một registry tạo mọi lớp cài operation của assembly đó, và gắn
-`[assembly: OperationRegistry]` để lúc chạy không phải quét. `IOperation` mang
-`[RequireImplementors]`, nên trình cắt code giữ mọi lớp cài ở mọi mức.
+Viết lớp cài contract và constructor không tham số. Bộ sinh code chạy trên assembly
+tham chiếu pack, tạo registry khởi tạo trực tiếp các operation. `IOperation` có
+`RequireImplementors` để giữ bản cài khi cắt code; không cần đăng ký thủ công.
 
-Assembly build ngoài Unity (DLL có sẵn) không qua bộ sinh code: lúc chạy pack quét
-reflection riêng assembly đó, và nó phải tự giữ lớp cài khỏi trình cắt code.
+DLL biên dịch ngoài Unity không qua bộ sinh code: pack quét reflection riêng DLL đó;
+DLL phải tự giữ lớp cài khỏi trình cắt code.
 
-## Hai bản cùng một phép
+Nếu hai assembly cùng cài một contract, assembly tham chiếu mọi bên còn lại thắng.
+Muốn thay phép của pack thì cài phép trong assembly của game. Nếu không bên nào thắng,
+chọn theo tên assembly rồi tên lớp và cảnh báo trong Editor. Để chọn rõ ràng, viết lớp
+chuyển tiếp ở assembly tham chiếu mọi bên.
 
-Hai assembly cùng cài `IAddition<Vector2>`:
-
-- Assembly nào **tham chiếu** assembly kia (trực tiếp hay gián tiếp) thì thắng. Game
-  muốn thay bản của pack thì cài cùng phép trong assembly của game.
-- Không bên nào tham chiếu bên kia: dùng bản đứng đầu theo tên assembly rồi tên lớp,
-  Editor cảnh báo. Muốn chọn thì cài phép đó ở một assembly tham chiếu cả hai, chuyển
-  tiếp sang bản muốn dùng:
-
-  ```csharp
-  public sealed class PreferredVector2Addition : IAddition<Vector2> {
-      private readonly IAddition<Vector2> chosen = new PackA.Vector2Operations();
-
-      public Vector2 Apply(Vector2 a, Vector2 b) {
-          return chosen.Apply(a, b);
-      }
-  }
-  ```
-
-## Luật analyzer
-
-Analyzer đi kèm bộ sinh code, báo ngay trong code:
+## Analyzer
 
 | Mã | Mức | Khi |
 |---|---|---|
-| RTR001 | Error | Hai lớp cùng cài một phép trong một assembly |
-| RTR002 | Error | Lớp cài phép mà không tạo được: còn generic, không có constructor không tham số, hay lồng trong lớp private |
-| RTR003 | Warning | Lớp cài phép không public: assembly khác muốn chọn nó chỉ chuyển tiếp được bằng reflection |
-| RTR004 | Warning | Hai assembly không biết nhau cùng cài một phép mà assembly này thấy cả hai. Báo trên file registry sinh ra, vì Unity bỏ cảnh báo không có file |
+| RTR001 | Error | Hai lớp trong cùng assembly cài một contract |
+| RTR002 | Error | Không thể tạo bản cài: generic mở, constructor không phù hợp hoặc kiểu không truy cập được |
+| RTR003 | Warning | Bản cài không public; assembly khác chỉ chuyển tiếp được qua reflection |
+| RTR004 | Warning | Nhiều assembly không tham chiếu nhau cùng cài một contract |
 
-RTR004 chỉ thấy lớp public của assembly khác; lớp không public trùng phép thì Editor
-cảnh báo lúc chạy.
+RTR004 chỉ thấy lớp public của assembly khác, trỏ tới registry được sinh để Unity
+hiện cảnh báo có vị trí. Xung đột với lớp không public được cảnh báo lúc chạy.

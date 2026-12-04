@@ -15,28 +15,8 @@ một foldout bất kỳ thì mở hay gập cả nhánh bên dưới.
 
 ## List
 
-List target và list node là list riêng của pack, theo số đo của list Odin (đệm phần tử, chỗ tay
-nắm và nút X):
-
-- Không có thanh tiêu đề hay khung riêng: dòng của chủ list (thanh của khung `Transition`, dòng
-  target) là tiêu đề, nút + nằm cuối dòng đó; các phần tử nằm sát viền của khung. Thanh của khung
-  chia cột như một field: tên ở cột nhãn, thanh preview ở cột giá trị.
-- Phần tử sọc xen kẽ và sáng lên dưới chuột như dòng list trên trang settings của Utils; chỉ phần
-  tử trong cùng dưới chuột sáng, phần tử chứa nó thì không.
-- Tay nắm và nút X ngang dòng đầu của phần tử, kể cả khi phần tử đang mở cao. Chỉ dòng đầu chừa
-  chỗ cho chúng; các dòng bên dưới bắt đầu dưới giữa tay nắm (list lồng trong phần tử khác thì
-  thẳng cột với dòng đầu, để foldout con nằm ngay dưới foldout cha) và cách đều mép trên, dưới,
-  phải một khoảng đệm. Cột giá trị thẳng với field thường ở ngoài list, dù phần tử đóng hay mở.
-- Drawer của phần tử gọi `SectionRows.MarkFirstRow` với dòng đầu của nó, hay
-  `SectionRows.MarkFirstRow(row, out prefix)` khi dòng chia cột nhãn và cột giá trị; list đặt dòng
-  đó theo khung phần tử, không theo layout.
-- Nền phần tử khớp lưới pixel của màn hình, nên ở tỉ lệ màn hình lẻ (125%, 150%…) không có khe
-  hay viền tràn giữa hai phần tử.
-- Kéo tay nắm thì phần tử bám theo chuột, nổi trên các phần tử khác và không ra khỏi list; các
-  phần tử khác trôi mượt để mở khe đúng chỗ nó sẽ nằm. Thả ra thì phần tử vào khe đó.
-- Chuột phải tay nắm mở menu phần tử của Odin (chuyển, nhân bản, xóa phần tử), có vạch sáng bên
-  trái phần tử như list của Odin.
-- List rỗng hiện một dòng gợi ý.
+List dùng SectionRows của Utils. Alt+click mở/gập cả cây con, kể cả section chưa khởi
+tạo drawer. Kéo tay nắm để đổi thứ tự; chuột phải tay nắm có menu Odin và Undo.
 
 ## Target
 
@@ -45,7 +25,8 @@ nắm và nút X):
   GameObject thì trượt vào các kiểu nó làm target được: chính nó, mỗi component một thư mục,
   trong đó là kiểu của component, lớp cha có khai property ghi được hay đi tiếp được, interface
   có property ghi được hay đi tiếp được. Mỗi thư mục mang icon của GameObject hay component của nó. Gõ tìm thì ra thẳng kiểu kèm
-  đường dẫn, như `Counter › CanvasGroup`. Dòng Null đầu danh sách thêm một target None, để chọn
+  đường dẫn, như `Counter › CanvasGroup`. GameObject trùng tên có đường dẫn cha; đoạn
+  trùng tên giữa các sibling thêm chỉ số sibling, dùng chung trong nhãn, tìm kiếm và tooltip. Dòng Null đầu danh sách thêm một target None, để chọn
   object sau; đóng cửa sổ (bấm ra ngoài, Esc) thì không thêm gì. Dòng None trong list là ô
   reference của Odin, bấm vào để chọn lại. Nút + của target thêm node cũng vậy.
 - **Thêm bằng kéo thả**: thả object vào list thì mở ngay danh sách kiểu của nó tại chỗ thả.
@@ -60,13 +41,18 @@ nắm và nút X):
   - *Change Type* chọn kiểu mới từ object đang giữ hoặc từ component khác cùng GameObject, rồi
     làm lại target từ đầu với kiểu đó: không giữ tên gọi, không giữ property.
   - *Replace Type* đổi sang một kiểu khác của GameObject mà vẫn giữ nguyên tên gọi và mọi property
-    (modifier, giá trị lúc nghỉ). Chỉ chọn được kiểu mà mọi property vẫn chạy: có member cùng tên,
+    (modifier). Chỉ chọn được kiểu mà mọi property vẫn chạy: có member cùng tên,
     cùng kiểu giá trị, và modifier dùng được cho kiểu đó; kiểu khác hiện mờ kèm các member sẽ mất.
-    Kiểu con của `T` luôn chọn được (modifier khai `in T`), nên đây là cách thêm property chỉ kiểu
-    con có (target `Graphic` trên một Image thì sang `Image`) mà không mất các effect đang có.
+    Modifier khai `in T` nhận được kiểu con của `T`, nhưng member/đường đi vẫn phải
+    phân giải đúng và có cùng kiểu giá trị. Khi đủ các điều kiện đó, có thể sang kiểu con
+    để thêm property chỉ nó có (target `Graphic` trên một Image thì sang `Image`).
 
   *Replace Type* chung của Utils, vốn chép field theo đường dẫn, bị ẩn ở target (`[HideReplaceType]`
-  trên `ITransitionTarget`): chép như thế sang `T` khác sẽ để object và property sai kiểu.
+  trên `ITransitionTarget`); node cũng ẩn mục này qua `ITransitionNode<T>` để không bỏ qua
+  việc gỡ đóng góp khi thay node.
+
+Undo/Redo, sửa Inspector và thay node được đối chiếu ở lần Apply tiếp của root; phần
+không được chạm trở về rest. Không Apply thì giữ đóng góp; Link quản lý vòng đời.
 
 ## Target không object
 
@@ -87,7 +73,7 @@ một danh sách theo tên member, như gợi ý khi gõ code, cả hai loại n
 
 - **Property**: các property public có get, set public của `T`. Property của `Object` và
   `Component` (`name`, `hideFlags`, `tag`) không có, vì không chuyển cảnh nào ghi chúng. Property
-  đã có thì mờ, không thêm trùng được; trùng có sẵn (sửa tay) thì hiện cảnh báo.
+  đã có vẫn thêm được: mọi node trên cùng member cùng tham gia mix, không có cảnh báo trùng.
 - **Nhánh**, dòng có mũi tên: các property public có get của `T` trả về object (không tính chuỗi,
   mảng, delegate). Chọn một thì cửa sổ sang bước tiếp, tiêu đề là đường đi tới đó
   (`IUIElement.RectTF`): dòng đầu *Branch Here* thêm nhánh dừng ở đó, các dòng sau đi tiếp
@@ -105,13 +91,18 @@ kèm lỗi bên dưới, như property.
 Member chọn lúc thêm và là tiêu đề của property, kèm kiểu giá trị ở cuối dòng; không có ô
 để đổi member, vì member khác thường khác kiểu: muốn đổi thì xóa rồi thêm lại. Tiêu đề đỏ,
 kèm lỗi bên dưới, khi `T` không còn member đó (đổi tên hay xóa) hay khi member đổi kiểu.
-Lúc chạy, property đó log lỗi một lần rồi bỏ qua.
+Lúc chạy, property đó log lỗi một lần rồi giữ rest.
+Tên member và tên kiểu chia ngân sách chiều rộng, giữ chỗ foldout/nút; phần bị cắt
+hiện dấu … và tooltip đầy đủ.
 
-Ô **Custom Rest** tắt thì giá trị lúc nghỉ lấy theo object. Bật thì hiện ô `Rest`, thụt vào
-dưới ô bật tắt, kèm nút **Capture** cuối dòng: bấm thì điền giá trị member đang có trên object
-mà property ghi lúc này (object của target, object preview của target không object, hay object
-nhánh tới). Trong play mode, member đã được chuyển cảnh ghi thì Capture lấy giá trị lúc nghỉ pack
-đang giữ cho nó, không lấy giá trị đang chạy giữa chừng. Không có object thì không có nút.
+Mỗi member có một rest chung, đặt qua `TransitionRest.Set`. Lần Apply tiếp gỡ đóng góp
+không được chạm trong phạm vi root; Apply từng object của unbound target giữ phần ở
+object khác. Node hỏng giữ rest và báo lỗi một lần.
+
+Modifier trực tiếp có giá trị đầu ẩn, Range và Ease. Tại `t = 1` luôn gỡ đóng góp.
+`EndsAtRest` hiện cảnh báo dưới ease nếu curve không kết thúc ở 1; runtime báo một lần
+và giữ identity cho cấu hình hỏng;
+drawer EaseExt vẫn giữ nguyên.
 
 Mỗi ô modifier và source là ô `[SerializeReference]` của Odin như mọi field, nhưng chỉ ghi tên
 ngắn của khối (`Multiplication`, `Tween`…) theo `[TypeRegistryItem]`: kiểu target và kiểu giá
@@ -138,16 +129,33 @@ Thanh trượt trên dòng đầu của khung (của `Transition` hay của targ
 preview) chỉ chạy khi đang giữ chuột:
 
 1. Nhấn: đọc giá trị của mọi member sẽ bị ghi, kể cả member trên object các nhánh tới.
-2. Kéo: áp `t` theo vị trí chuột, 0 ở mép trái. Giá trị lúc nghỉ theo object là giá trị đã đọc.
-3. Thả: đặt lại đúng các giá trị đã đọc, dù `t` = 1 cho ra gì: chuyển cảnh không kết thúc ở
-   chỗ bắt đầu, hay giá trị lúc nghỉ nhập tay, cũng không để lại gì trên object. Ngoài play
-   mode, giá trị lúc nghỉ đọc trong lúc preview cũng bị bỏ.
+2. Kéo: áp `t` theo vị trí chuột, 0 ở mép trái. Slot đã có giữ nguyên rest;
+   chỉ slot được preview tạo mới lấy giá trị đọc lúc nhấn (hoặc lúc chạm lần đầu với đích mới)
+   làm rest. Các giá trị đã đọc được lưu riêng để khôi phục khi thả.
+3. Thả: đặt lại giá trị member đã đọc, rồi khôi phục rest và các đóng góp trước Begin
+   trên slot bị preview tác động. Đóng góp của root đã Release hoặc hủy Link trong preview
+   không được khôi phục; member nhận mix còn lại quanh rest. Chỉ xóa row/slot do preview tạo; state của mixer đã có
+   và không bị tác động được giữ nguyên, cả trong edit mode lẫn play mode.
 
 Bị ngắt giữa chừng (biên dịch lại, đổi play mode, thanh trượt mất chuột) cũng đặt lại như khi
-thả. Lưu bất kỳ thứ gì (scene, prefab trong Prefab Mode kể cả auto save, asset) cũng kết thúc
+thả. Đóng Inspector, đổi selection hay dispose cây/drawer Odin cũng kết thúc preview. Lưu bất kỳ thứ gì (scene, prefab trong Prefab Mode kể cả auto save, asset) cũng kết thúc
 preview trước khi ghi, nên file không bao giờ chứa giá trị preview. Đặt lại từng member riêng
 rẽ: một member lỗi (setter ném exception) thì log lỗi, các member khác vẫn về đúng. Mỗi lúc
 chỉ một preview chạy. Không ghi Undo, không đánh dấu thay đổi, không lưu `t`.
+
+## Link
+
+Link là dòng đầu bên trong khung Transition và target không object, có tooltip về vòng
+đời giữ đóng góp; field không tự điền và không có hộp thông tin. Khi ít nhất một giá trị
+đang chọn có Link trống và serialization root là MonoBehaviour, nút biểu tượng Link hiện
+ngay cuối dòng. Bấm nút điền component chứa transition cho từng giá trị đủ điều kiện,
+giữ nguyên Link đã có, ghi Undo một lần cho cả lượt bấm và đánh dấu dirty các component
+được sửa. Ô nút luôn được chừa, kể cả khi nút ẩn, nên field giữ nguyên chiều rộng và
+khoảng cách dòng. Link trống giữ đóng góp đến khi root được Apply tại 1 hoặc GC thu nó.
+
+`Link(token)`, `Link(MonoBehaviour)` và `Link(GameObject)` bằng code ưu tiên hơn field;
+không có overload Component. Khi hết vòng đời, chỉ đóng góp của root đó được gỡ. Xem
+[Link runtime](../Runtime/README.md#link).
 
 ## Preset
 
@@ -160,12 +168,13 @@ Hai mục *Save as Preset*, *Apply Preset* nằm trong menu chuột phải của
 | `TransitionTargetPreset` | Một target, hay một target không object | Target, target không object, có `T` là `T` của preset hay lớp kế thừa nó | Node bị thay; object và tên gọi giữ lại |
 
 *Save as Preset* hỏi chỗ lưu asset; object không được lưu vào preset. *Apply Preset* mở cửa
-sổ liệt kê mọi preset hợp trong project và trong các package, trống khi chưa có. Áp ghi Undo.
+sổ liệt kê mọi preset hợp trong project và trong các package, trống khi chưa có.
+Danh sách đường dẫn lấy qua cache AssetFindUtils của Utils, làm mới khi project thay đổi. Áp ghi Undo.
 
 
 ### Preset có sẵn
 
-Pack mang theo một bộ preset trong `Presets/`, hiện trong *Apply Preset* của mọi project cài pack:
+15 preset trong `Presets/` dùng định dạng 0.3, đã được nạp và kiểm tra.
 
 | Preset | Loại | Làm gì |
 |---|---|---|
@@ -191,8 +200,12 @@ cắt code, gồm:
 
 - Mọi member mà property dựng trong Inspector ghi, và mọi member trên đường đi của nhánh, đọc từ mọi scene, prefab và asset
   dạng text trong project, kể cả cái không có trong build. Preset bỏ qua.
+  Asset thuộc phạm vi không đọc được làm build thất bại với đường dẫn và lý do; đường dẫn
+  Assets/... và Packages/... được đọc trực tiếp qua File.ReadAllText của Unity.
 - `System.Type.GetType`: engine gọi hàm này từ native để nạp kiểu generic lưu bằng
   `[SerializeReference]`, và IL2CPP ở mức High cắt nó đi, làm game văng khi nạp. Đây là lỗi
   của Unity đã báo; dòng này không làm build to thêm đáng kể.
+
+Kiểu được phân giải trong Editor, bao phủ mọi kiểu mà dữ liệu transition có thể đặt tên vì Unity cũng phân giải chúng ở đó để nạp dữ liệu.
 
 Asset phải lưu dạng text (*Asset Serialization: Force Text*, mặc định).

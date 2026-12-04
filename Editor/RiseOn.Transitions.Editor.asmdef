@@ -6,6 +6,7 @@
         "RiseOn.Serializables",
         "RiseOn.Utils",
         "RiseOn.Utils.Editor",
+        "RiseOn.Utils.LitMotion",
         "LitMotion"
     ],
     "includePlatforms": [

@@ -16,7 +16,7 @@ namespace RiseOn.Transitions {
         [SerializeField, MinMaxSlider(0f, 1f, true)]
         private Vector2 range = new(0f, 1f);
 
-        [SerializeField, Min(1)]
+        [SerializeField, MinValue(1)]
         private int repeat = 1;
 
         [SerializeField]
@@ -28,14 +28,20 @@ namespace RiseOn.Transitions {
         [SerializeField]
         private bool reverse;
 
+        [NonSerialized] private bool isReported;
+
         public RetimingSource() { }
 
         public RetimingSource(ITransitionSource<T, V> source) {
             this.source = source;
         }
 
-        public V Evaluate(float t, T target) {
-            if (source == null) return default;
+        public bool TryEvaluate(float t, T target, out V value) {
+            value = default;
+            if (source == null) {
+                if (!isReported) TransitionLog.Once(ref isReported, "The Retiming source has no child source; its consuming modifier contributes identity.");
+                return false;
+            }
 
             var local = TransitionUtils.Remap(t, range.x, range.y);
             if (repeat > 1) local = TransitionUtils.Repeat(local, repeat);
@@ -43,7 +49,7 @@ namespace RiseOn.Transitions {
             local = ease.Evaluate(local);
             if (reverse) local = 1f - local;
 
-            return source.Evaluate(local, target);
+            return source.TryEvaluate(local, target, out value);
         }
     }
 }

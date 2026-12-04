@@ -24,11 +24,12 @@ namespace RiseOn.Transitions {
         internal ListSerRef<ITransitionNode<T>> nodes = new();
 
         [NonSerialized] private bool isReported;
+        [NonSerialized] private bool isObjectReported;
 
         public TransitionTarget() { }
 
         public TransitionTarget(T target, string label = null) {
-            this.target = new SerObject<T>(target);
+            Target = target;
             this.label = label;
         }
 
@@ -44,14 +45,24 @@ namespace RiseOn.Transitions {
 
         public T Target {
             get => target.Value;
-            set => target = new SerObject<T>(value);
+            set {
+                if (value != null && value is not UnityEngine.Object) {
+                    if (!isObjectReported) TransitionLog.Once(ref isObjectReported, "Bound targets hold only Unity objects. Use TransitionUnboundTarget for plain C# objects.");
+                    return;
+                }
+
+                var previous = target.Value;
+                if (ReferenceEquals(previous, value)) return;
+
+                target = new SerObject<T>(value);
+            }
         }
 
         public IList<ITransitionNode<T>> Nodes => nodes;
 
         UnityEngine.Object IUntypedTarget.Object {
             get => target.Value as UnityEngine.Object;
-            set => target = new SerObject<T>(value as T);
+            set => Target = value as T;
         }
 
         Type IUntypedNodes.NodeTarget => typeof(T);
@@ -74,7 +85,7 @@ namespace RiseOn.Transitions {
 
         /// <summary>
         /// Adds a property written through <paramref name="member"/>, such as <c>group => group.alpha</c>.<br/>
-        /// The member is named in code, so the build keeps it without any link.xml entry.
+        /// The expression references only the getter; the game must preserve the property, for example with <c>[UnityEngine.Scripting.Preserve]</c> on it or a link.xml entry.
         /// </summary>
         public TransitionTarget<T> Add<V>(Expression<Func<T, V>> member, ITransitionModifier<T, V> modifier) {
             nodes.Add(new TransitionProperty<T, V>(MemberAccess.GetName(member), modifier));
@@ -90,14 +101,16 @@ namespace RiseOn.Transitions {
             return branch;
         }
 
-        public void Apply(float t) {
+        public void Apply(float t, TransitionContext context) {
             if (target.IsNull) {
-                TransitionLog.Once(ref isReported, $"Target {(string.IsNullOrEmpty(label) ? string.Empty : $"\"{label}\" ")}({typeof(T).Name}) has no object; it is skipped.");
+                if (isObjectReported) return;
+
+                if (!isReported) TransitionLog.Once(ref isReported, $"Target {(string.IsNullOrEmpty(label) ? string.Empty : $"\"{label}\" ")}({typeof(T).Name}) has no object; it is skipped.");
                 return;
             }
 
             var value = target.Value;
-            for (var i = 0; i < nodes.Count; i++) nodes[i]?.Apply(value, t);
+            for (var i = 0; i < nodes.Count; i++) nodes[i]?.Apply(value, t, context);
         }
     }
 }

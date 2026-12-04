@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using RiseOn.Utils.Editor;
 using UnityEditor;
 using UnityEngine;
 
@@ -18,8 +19,8 @@ namespace RiseOn.Transitions.Editor {
         /// Every preset of type <typeparamref name="TPreset"/> in the project, by name.
         /// </summary>
         public static List<TPreset> Find<TPreset>() where TPreset : ScriptableObject {
-            return AssetDatabase.FindAssets($"t:{typeof(TPreset).Name}")
-                .Select(guid => AssetDatabase.LoadAssetAtPath<TPreset>(AssetDatabase.GUIDToAssetPath(guid)))
+            return AssetFindUtils.Paths($"t:{typeof(TPreset).Name}")
+                .Select(AssetDatabase.LoadAssetAtPath<TPreset>)
                 .Where(preset => preset != null)
                 .OrderBy(preset => preset.name, System.StringComparer.Ordinal)
                 .ToList();

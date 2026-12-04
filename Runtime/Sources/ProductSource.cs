@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace RiseOn.Transitions {
     /// <summary>
-    /// The product of several sources; nothing when empty.<br/>
+    /// The product of several sources; invalid when empty.<br/>
     /// Needs an <see cref="IMultiplication&lt;V&gt;"/> for <typeparamref name="V"/>.
     /// </summary>
     [Serializable, TypeRegistryItem("Product", "Combine")]
@@ -22,27 +22,28 @@ namespace RiseOn.Transitions {
             foreach (var source in sources) this.sources.Add(source);
         }
 
-        public V Evaluate(float t, T target) {
-            var multiplication = Operation<IMultiplication<V>>.Instance;
-            if (multiplication == null) {
-                TransitionLog.Once(ref isReported, $"No {nameof(IMultiplication<V>)}<{typeof(V).Name}> is implemented; the product is the first source alone.");
+        public bool TryEvaluate(float t, T target, out V value) {
+            value = default;
+            var operation = Operation<IMultiplication<V>>.Instance;
+            if (operation == null || sources == null || sources.Count == 0) {
+                if (!isReported) TransitionLog.Once(ref isReported, $"The Product source requires IMultiplication<{typeof(V).Name}> and at least one child source; its consuming modifier contributes identity.");
+                return false;
             }
 
             var product = default(V);
-            var isFirst = true;
             for (var i = 0; i < sources.Count; i++) {
-                if (sources[i] == null) continue;
-
-                var value = sources[i].Evaluate(t, target);
-                if (isFirst) {
-                    product = value;
-                    isFirst = false;
-                } else if (multiplication != null) {
-                    product = multiplication.Apply(product, value);
+                if (sources[i] == null) {
+                    if (!isReported) TransitionLog.Once(ref isReported, "The Product source has a null child source; its consuming modifier contributes identity.");
+                    return false;
                 }
+
+                if (!sources[i].TryEvaluate(t, target, out var child)) return false;
+
+                product = i == 0 ? child : operation.Apply(product, child);
             }
 
-            return product;
+            value = product;
+            return true;
         }
     }
 }

@@ -8,8 +8,17 @@ namespace RiseOn.Transitions {
     /// </summary>
     [Serializable, TypeRegistryItem("Parent Size", "Measure")]
     public sealed class ParentSizeSource : ITransitionSource<Component, Vector2> {
-        public Vector2 Evaluate(float t, Component target) {
-            return target.transform.parent is RectTransform parent ? parent.rect.size : Vector2.zero;
+        [NonSerialized] private bool isReported;
+
+        public bool TryEvaluate(float t, Component target, out Vector2 value) {
+            value = default;
+            if (target != null && target.transform.parent is RectTransform parent) {
+                value = parent.rect.size;
+                return true;
+            }
+
+            if (!isReported) TransitionLog.Once(ref isReported, "The ParentSize source requires a RectTransform parent; its consuming modifier contributes identity.");
+            return false;
         }
     }
 }

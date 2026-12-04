@@ -1,6 +1,6 @@
 ﻿namespace RiseOn.Transitions {
     /// <summary>
-    /// What the Editor reaches on a branch without knowing its types: the object it reaches, for Capture and the preview.
+    /// What the Editor reaches on a branch without knowing its types: the object it reaches for the preview.
     /// </summary>
     internal interface IUntypedBranch : IUntypedNodes {
         string Path { get; }

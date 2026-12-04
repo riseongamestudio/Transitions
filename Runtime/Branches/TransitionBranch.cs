@@ -27,6 +27,7 @@ namespace RiseOn.Transitions {
         [NonSerialized] private bool isFound;
         [NonSerialized] private bool isReported;
         [NonSerialized] private bool isEmptyReported;
+        [NonSerialized] private bool isStructReported;
 
         public TransitionBranch() { }
 
@@ -82,12 +83,12 @@ namespace RiseOn.Transitions {
                 current = IsNone(current) ? null : hop.GetValue(current);
             }
 
-            return IsNone(current) ? null : current;
+            return IsNone(current) || current.GetType().IsValueType ? null : current;
         }
 
         /// <summary>
         /// Adds a property written through <paramref name="member"/> of the object reached, such as <c>group => group.alpha</c>.<br/>
-        /// The member is named in code, so the build keeps it without any link.xml entry.
+        /// The expression references only the getter; the game must preserve the property, for example with <c>[UnityEngine.Scripting.Preserve]</c> on it or a link.xml entry.
         /// </summary>
         public TransitionBranch<T, U> Add<V>(Expression<Func<U, V>> member, ITransitionModifier<U, V> modifier) {
             nodes.Add(new TransitionProperty<U, V>(MemberAccess.GetName(member), modifier));
@@ -103,44 +104,60 @@ namespace RiseOn.Transitions {
             return branch;
         }
 
-        public void Apply(T target, float t) {
-            var reached = Follow(target);
+        public void Apply(T target, float t, TransitionContext context) {
+            var reached = Follow(this, target);
             if (reached == null) return;
 
-            for (var i = 0; i < nodes.Count; i++) nodes[i]?.Apply(reached, t);
+            for (var i = 0; i < nodes.Count; i++) nodes[i]?.Apply(reached, t, context);
+
+            static U Follow(TransitionBranch<T, U> node, T target) {
+                var found = Find(node);
+                if (found == null) return null;
+
+                object current = target;
+                for (var i = 0; i < found.Length; i++) {
+                    current = TransitionMixer.Follow(current, found[i]);
+                    if (!IsNone(current)) continue;
+
+                    if (!node.isEmptyReported) TransitionLog.Once(ref node.isEmptyReported, $"Branch {typeof(T).Name}.{node.path} reaches nothing; it is skipped.");
+                    return null;
+                }
+
+                if (current.GetType().IsValueType) {
+                    if (!node.isStructReported) TransitionLog.Once(ref node.isStructReported, $"Branch {typeof(T).Name}.{node.path} reaches a struct, whose writes would be lost on a boxed copy; it is skipped.");
+                    return null;
+                }
+
+                return (U)current;
+
+                // Resolve each hop on its declared type.
+                static PropertyInfo[] Find(TransitionBranch<T, U> branch) {
+                    if (branch.isFound && branch.path == branch.foundPath) return branch.hops;
+
+                    branch.isFound = true;
+                    branch.foundPath = branch.path;
+                    branch.hops = MemberAccess.FindPath(typeof(T), branch.path);
+                    if (branch.hops == null) {
+                        if (!branch.isReported) TransitionLog.Once(ref branch.isReported, $"{typeof(T).Name} has no single path \"{branch.path}\" of public properties with a public get; the branch is skipped.");
+                    } else if (branch.hops[^1].PropertyType != typeof(U)) {
+                        if (!branch.isReported) TransitionLog.Once(ref branch.isReported, $"{typeof(T).Name}.{branch.path} is {branch.hops[^1].PropertyType.Name}, not {typeof(U).Name}; the branch is skipped.");
+                        branch.hops = null;
+                    }
+
+                    return branch.hops;
+                }
+            }
         }
 
-        private U Follow(T target) {
-            var found = Find();
-            if (found == null) return null;
+        void IUntypedNode.Release(object target, object owner) {
+            var reached = Reach(target);
+            if (reached == null) return;
 
-            object current = target;
-            for (var i = 0; i < found.Length; i++) {
-                current = TransitionRestHub.Follow(current, found[i]);
-                if (!IsNone(current)) continue;
-
-                TransitionLog.Once(ref isEmptyReported, $"Branch {typeof(T).Name}.{path} reaches nothing; it is skipped.");
-                return null;
-            }
-
-            return (U)current;
+            foreach (var node in nodes) (node as IUntypedNode)?.Release(reached, owner);
         }
 
-        // The path is looked up on T, as a property's member is, and must end at a property declared as U.
-        private PropertyInfo[] Find() {
-            if (isFound && path == foundPath) return hops;
-
-            isFound = true;
-            foundPath = path;
-            hops = MemberAccess.FindPath(typeof(T), path);
-            if (hops == null) {
-                TransitionLog.Once(ref isReported, $"{typeof(T).Name} has no single path \"{path}\" of public properties with a public get; the branch is skipped.");
-            } else if (hops[^1].PropertyType != typeof(U)) {
-                TransitionLog.Once(ref isReported, $"{typeof(T).Name}.{path} is {hops[^1].PropertyType.Name}, not {typeof(U).Name}; the branch is skipped.");
-                hops = null;
-            }
-
-            return hops;
+        void IUntypedNode.ReleaseAll(object owner) {
+            foreach (var node in nodes) (node as IUntypedNode)?.ReleaseAll(owner);
         }
 
         private static bool IsNone(object value) {

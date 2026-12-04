@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -11,85 +10,82 @@ using Sirenix.Utilities.Editor;
 using UnityEditor;
 using UnityEditorInternal;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace RiseOn.Transitions.Editor {
     /// <summary>
     /// What the Inspector does the same on every list of nodes: that of a target, a branch, or an unbound target.<br/>
-    /// Adding one picks it in one window listing, as one list by name as code completion does, both kinds of node: a property writing a member worth writing, those already written grayed out; and a branch following a member to an object, then step by step on from the type it reaches until Branch Here, its row showing the arrow of a folder.<br/>
+    /// Adding one picks it in one list by name, as code completion does: a property writing a member worth writing, or a branch following a member to an object.<br/>
+    /// Picking a branch steps on from the type it reaches until Branch Here ends the path; its row shows the arrow of a folder.<br/>
     /// Every row shows the icon of the member's type, named in brackets after it.<br/>
     /// Two interfaces declaring one name are two rows, each named with its interface, as <c>IA.Value</c>.
     /// </summary>
     internal static class NodeUtils {
         /// <summary>
-        /// Opens the window picking a node for a list of nodes of <paramref name="type"/> under <paramref name="button"/>, None first; <paramref name="add"/> gets a maker of the node picked, called once for each value the list is drawn for, null for None.
+        /// Opens the window picking a node for a list of nodes of <paramref name="type"/> under <paramref name="button"/>, None first; <paramref name="add"/> gets a maker of the node picked, called once for each value the list is drawn for, null for None.<br/>
+        /// Includes properties alongside branches when <paramref name="withProperties"/>.
         /// </summary>
-        public static void ShowAdd(Rect button, Type type, ICollection<string> written, Action<Func<object>> add) {
+        public static void ShowAdd(Rect button, Type type, bool withProperties, Action<Func<object>> add) {
             ChoiceSearchWindow window = null;
-            var choices = ListChoices(type, written).Prepend(SearchChoice<Pick>.None());
+            var tooltips = new Dictionary<string, string>();
+            var choices = ListChoices(type, withProperties, tooltips).Prepend(SearchChoice<Pick>.None());
 
             window = ChoiceSearchWindow.Open(button, "Node", choices, (Pick picked) => {
                 if (picked == null) add(() => null);
-                else if (picked.IsBranch) Follow(new List<PropertyInfo> { picked.Member });
+                else if (picked.IsBranch) Follow(window, type, add, new List<PropertyInfo> { picked.Member }, tooltips);
                 else add(() => TargetTypeUtils.CreateProperty(type, picked.Member));
             });
 
+            window.rootVisualElement.RegisterCallback<TooltipEvent>(evt => {
+                for (var element = evt.target as VisualElement; element != null; element = element.parent) {
+                    if (string.IsNullOrEmpty(element.tooltip) || !tooltips.TryGetValue(element.tooltip, out var fullName)) continue;
+
+                    evt.tooltip = fullName;
+                    evt.rect = element.worldBound;
+                    evt.StopImmediatePropagation();
+                    return;
+                }
+            }, TrickleDown.TrickleDown);
+
             // Each step lists Branch Here first, ending the path at the type reached, then the members going on from it.
-            void Follow(List<PropertyInfo> hops) {
+            static void Follow(ChoiceSearchWindow window, Type type, Action<Func<object>> add, List<PropertyInfo> hops, Dictionary<string, string> tooltips) {
                 var reached = hops[^1].PropertyType;
                 var path = MemberAccess.GetPathId(type, hops);
-                var steps = ListChoices(reached, null)
+                var steps = ListChoices(reached, false, tooltips)
                     .Prepend(new SearchChoice<Pick>($"Branch Here   ({reached.GetNiceName()})", new Pick(null, true), icon: () => TargetTypeUtils.GetIcon(reached), labelSearch: "Branch Here"));
 
-                window.Present($"{type.GetNiceName()}.{MemberAccess.GetDisplayName(path)}", steps, (Pick next) => {
+                window.Present($"{type.GetNiceName()}.{MemberAccess.GetDisplayName(path, type)}", steps, (Pick next) => {
                     if (next.Member == null) {
                         add(() => TargetTypeUtils.CreateBranch(type, path, reached));
                         return;
                     }
 
                     hops.Add(next.Member);
-                    Follow(hops);
+                    Follow(window, type, add, hops, tooltips);
                 });
             }
-        }
 
-        // The members of type a node starts from, by name, a property before a branch of the same name; the properties left out when written is null,
-        // as on a branch's later steps.
-        private static IEnumerable<SearchChoice<Pick>> ListChoices(Type type, ICollection<string> written) {
-            var properties = written == null ? Enumerable.Empty<Pick>() : TargetTypeUtils.ListMembers(type).Select(member => new Pick(member, false));
-            var picks = properties
-                .Concat(MemberAccess.ListReadable(type).Select(member => new Pick(member, true)))
-                .OrderBy(pick => pick.Member.Name, StringComparer.Ordinal)
-                .ThenBy(pick => MemberAccess.GetId(type, pick.Member), StringComparer.Ordinal)
-                .ThenBy(pick => pick.IsBranch);
+            // The members of type a node starts from, by name, a property before a branch of the same name; the properties left out when withProperties is false,
+            // as on a branch's later steps.
+            static IEnumerable<SearchChoice<Pick>> ListChoices(Type type, bool withProperties, Dictionary<string, string> tooltips) {
+                tooltips.Clear();
+                var properties = withProperties ? TargetTypeUtils.ListMembers(type).Select(member => new Pick(member, false)) : Enumerable.Empty<Pick>();
+                var picks = properties
+                    .Concat(MemberAccess.ListReadable(type).Select(member => new Pick(member, true)))
+                    .OrderBy(pick => pick.Member.Name, StringComparer.Ordinal)
+                    .ThenBy(pick => MemberAccess.GetId(type, pick.Member), StringComparer.Ordinal)
+                    .ThenBy(pick => pick.IsBranch);
 
-            return picks.Select(pick => {
-                var member = pick.Member;
-                var id = MemberAccess.GetId(type, member);
-                var disabled = !pick.IsBranch && written.Contains(id) ? "already written" : null;
-                return new SearchChoice<Pick>($"{MemberAccess.GetDisplayName(id)}   ({member.PropertyType.GetNiceName()})", pick, disabled,
-                    () => TargetTypeUtils.GetIcon(member.PropertyType), hasNextStep: pick.IsBranch);
-            });
-        }
-
-        /// <summary>
-        /// The members the properties of <paramref name="nodes"/> write, those of empty slots and branches left out.
-        /// </summary>
-        public static HashSet<string> ListWritten(IEnumerable nodes) {
-            return nodes.OfType<IUntypedNode>().Where(node => node is not IUntypedBranch).Select(node => node.Name).ToHashSet();
-        }
-
-        /// <summary>
-        /// Warns of the members written by more than one property of <paramref name="nodes"/>: the last one wins.
-        /// </summary>
-        public static void DrawDuplicates(IEnumerable nodes) {
-            var duplicates = nodes
-                .OfType<IUntypedNode>()
-                .Where(node => node is not IUntypedBranch && !string.IsNullOrEmpty(node.Name))
-                .GroupBy(node => node.Name)
-                .Where(group => group.Count() > 1)
-                .Select(group => MemberAccess.GetDisplayName(group.Key))
-                .ToList();
-            if (duplicates.Count > 0) HelpBoxUtils.Draw($"{string.Join(", ", duplicates)}: written by more than one property, so the last one wins.", MessageType.Warning);
+                return picks.Select(pick => {
+                    var member = pick.Member;
+                    var id = MemberAccess.GetId(type, member);
+                    var label = $"{MemberAccess.GetDisplayName(id, type)}   ({member.PropertyType.GetNiceName()})";
+                    var fullName = MemberAccess.GetFullName(id, type);
+                    tooltips[label] = fullName;
+                    return new SearchChoice<Pick>(label, pick, null,
+                        () => TargetTypeUtils.GetIcon(member.PropertyType), labelSearch: fullName, hasNextStep: pick.IsBranch);
+                });
+            }
         }
 
         /// <summary>
@@ -140,7 +136,9 @@ namespace RiseOn.Transitions.Editor {
             property.RecordForUndo("Remove Transition Node", true);
             for (var i = 0; i < property.ValueEntry.ValueCount; i++) {
                 var list = nodes(property.ValueEntry.WeakValues[i]);
-                if (index < list.Count) list.RemoveAt(index);
+                if (index >= list.Count) continue;
+
+                list.RemoveAt(index);
             }
 
             property.ValueEntry.WeakValues.ForceMarkDirty();

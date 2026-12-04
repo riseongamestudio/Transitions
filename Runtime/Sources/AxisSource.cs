@@ -24,16 +24,23 @@ namespace RiseOn.Transitions {
             this.axis = axis;
         }
 
-        public float Evaluate(float t, T target) {
-            if (source == null) return 0f;
+        public bool TryEvaluate(float t, T target, out float value) {
+            value = default;
+            if (source == null) {
+                if (!isReported) TransitionLog.Once(ref isReported, "The Axis source has no child source; its consuming modifier contributes identity.");
+                return false;
+            }
 
             var index = ValueAxes<TVector>.IndexOf(axis);
             if (index < 0) {
-                TransitionLog.Once(ref isReported, $"{typeof(TVector).Name} has no registered axis \"{axis}\"; it reads as zero.");
-                return 0f;
+                if (!isReported) TransitionLog.Once(ref isReported, $"{typeof(TVector).Name} has no registered axis \"{axis}\"; its consuming modifier contributes identity.");
+                return false;
             }
 
-            return ValueAxes<TVector>.Read(source.Evaluate(t, target), index);
+            if (!source.TryEvaluate(t, target, out var vector)) return false;
+
+            value = ValueAxes<TVector>.Read(vector, index);
+            return true;
         }
 
         private IReadOnlyList<string> ListAxes() {

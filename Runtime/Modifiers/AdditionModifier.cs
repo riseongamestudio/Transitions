@@ -1,36 +1,73 @@
 ﻿using System;
+using LitMotion;
+using RiseOn.Utils.LitMotion;
 using Sirenix.OdinInspector;
 using UnityEngine;
 
 namespace RiseOn.Transitions {
     /// <summary>
-    /// Adds its source to the value: <c>x' = x + source</c>; end the source at zero to end at rest.<br/>
-    /// Needs an <see cref="IAddition&lt;V&gt;"/> for <typeparamref name="V"/>.
+    /// Adds an offset from its hidden value to zero, mixed with all other effects on the member.<br/>
+    /// At t = 1 the contribution is always removed, regardless of the source or ease.
     /// </summary>
     [Serializable, TypeRegistryItem("Addition")]
-    [RequiresOperation(typeof(IAddition<>))]
+    [RequiresOperation(typeof(IAffine<>))]
     public sealed class AdditionModifier<T, V> : ITransitionModifier<T, V> where T : class {
         [SerializeReference, Required]
-        private ITransitionSource<T, V> source;
+        private ITransitionSource<T, V> from = new ConstantSource<V>();
 
-        [NonSerialized] private bool isReported;
+        [SerializeField, MinMaxSlider(0f, 1f, true)]
+        [PropertyTooltip("The part of the 0-1 progress this change runs over; its eased progress is held at the start before it and at the end after it.")]
+        private Vector2 range = new(0f, 1f);
 
+        [SerializeField, EndsAtRest]
+        internal EaseExt ease = TransitionEaseUtils.Create(Ease.OutCubic);
+
+        [NonSerialized] private bool isEndReported;
+        [NonSerialized] private bool isMissingReported;
+
+        /// <summary>
+        /// Creates an addition with a constant hidden offset of the value type's default, the full progress range, and OutCubic ease.
+        /// </summary>
         public AdditionModifier() { }
 
-        public AdditionModifier(ITransitionSource<T, V> source) {
-            this.source = source;
+        /// <summary>
+        /// Adds the offset from <paramref name="from"/> toward zero over the progress from <paramref name="start"/> to <paramref name="end"/>, using <paramref name="ease"/>.<br/>
+        /// The source is evaluated at the original progress; the range remaps only the ease.<br/>
+        /// An ease that does not end at 1 makes the modifier contribute identity at every t until the ease is fixed.
+        /// </summary>
+        public AdditionModifier(ITransitionSource<T, V> from, Ease ease = Ease.OutCubic, float start = 0f, float end = 1f) {
+            this.from = from;
+            this.ease = TransitionEaseUtils.Create(ease);
+            range = new Vector2(start, end);
         }
 
-        public V Apply(V input, float t, T target) {
-            if (source == null) return input;
-
-            var addition = Operation<IAddition<V>>.Instance;
-            if (addition == null) {
-                TransitionLog.Once(ref isReported, $"No {nameof(IAddition<V>)}<{typeof(V).Name}> is implemented; the addition is skipped.");
-                return input;
+        public TransitionVelocity Evaluate(float t, T target) {
+            if (from == null) {
+                if (!isMissingReported) TransitionLog.Once(ref isMissingReported, "The Addition configuration has no from source; its contribution is identity.");
+                return default;
             }
 
-            return addition.Apply(input, source.Evaluate(t, target));
+            var end = ease.Evaluate(1f);
+            if (float.IsNaN(end) || float.IsInfinity(end) || Mathf.Abs(end - 1f) > 1e-4f) {
+                if (!isEndReported) TransitionLog.Once(ref isEndReported, "The Addition configuration has an ease that does not end at 1; the modifier is ignored and contributes identity at every t until the ease is fixed.");
+                return default;
+            }
+
+            if (t >= 1f) return default;
+
+            var p = ease.Evaluate(TransitionUtils.Remap(t, range.x, range.y));
+            var affine = TransitionMix.GetAffine<V>();
+            if (affine == null) return default;
+
+            if (!from.TryEvaluate(t, target, out var value)) return default;
+            var alpha = default(AffineChannels);
+            var beta = default(AffineChannels);
+            for (var i = 0; i < affine.Channels; i++) {
+                alpha[i] = 1f;
+                beta[i] = affine.Read(value, i) * (1d - p);
+            }
+
+            return TransitionMix.FromAffine(alpha, beta, affine.Channels);
         }
     }
 }

@@ -20,7 +20,7 @@ namespace RiseOn.Transitions.Editor {
     /// The slider shows only while there is a preview object and a node, and previews as a transition's does; without it, the object takes the whole column.<br/>
     /// Its context menu saves or applies a target preset.
     /// </summary>
-    public sealed class TransitionUnboundTargetDrawer<T> : OdinValueDrawer<TransitionUnboundTarget<T>>, IDefinesGenericMenuItems where T : class {
+    internal sealed class TransitionUnboundTargetDrawer<T> : OdinValueDrawer<TransitionUnboundTarget<T>>, IDefinesGenericMenuItems, IDisposable where T : class {
         private const float Gap = 6f;
 
         private static readonly GUIContent previewTooltip = new(string.Empty, "Hold and drag to preview t from 0 (hidden) to 1 (shown) on the object beside. Letting go puts it back as it was.");
@@ -33,6 +33,11 @@ namespace RiseOn.Transitions.Editor {
         private Rect headerRect;
         private Action<Rect> pendingWindow;
 
+        // Odin disposes drawers when their property setup or owning tree is disposed.
+        public void Dispose() {
+            EndPreview();
+        }
+
         protected override void Initialize() {
             Section.Restore(Property, Property.State.Expanded);
         }
@@ -42,116 +47,127 @@ namespace RiseOn.Transitions.Editor {
 
             // The bar's object, slider and + first, then the nodes in the section's fade.
             using (var section = Section.Foldout(Property, label?.text ?? string.Empty, label?.tooltip, buttons: 1, padded: false, barValue: true)) {
-                DrawBarValue(section.BarValue, items.Children.Count > 0);
-                if (section.Button(0, SdfIconType.Plus, "Add a property or a branch")) ShowAdd(section.ButtonRect(0));
-                if (section.Open) DrawNodes(items);
+                DrawBarValue(this, section.BarValue, items.Children.Count > 0);
+                if (section.Button(0, SdfIconType.Plus, "Add a property or a branch")) ShowAdd(this, section.ButtonRect(0));
+                if (section.Open) {
+                    TransitionLinkUtils.Draw(Property, nameof(TransitionUnboundTarget<T>.link));
+                    DrawNodes(this, items);
+                }
             }
 
             var box = GUILayoutUtility.GetLastRect();
             if (Event.current.type is EventType.Repaint) headerRect = new Rect(box.x, box.y, box.width, Section.Height);
 
-            OpenPendingWindow();
-        }
+            OpenPendingWindow(this);
 
-        // The object shares the value column with the slider while there is one, and takes it all while there is none.
-        private void DrawBarValue(Rect value, bool hasNodes) {
-            var hasSlider = hasNodes && UnboundPreview.Get(Property) != null && ValueEntry.ValueCount is 1;
-            var field = value;
-            if (hasSlider) field.width = Mathf.Floor((value.width - Gap) / 2f);
-            var slider = value;
-            slider.xMin = field.xMax + Gap;
+            // The object shares the value column with the slider while there is one, and takes it all while there is none.
+            static void DrawBarValue(TransitionUnboundTargetDrawer<T> @this, Rect value, bool hasNodes) {
+                var hasSlider = hasNodes && UnboundPreview.Get(@this.Property) != null && @this.ValueEntry.ValueCount == 1;
+                var field = value;
+                if (hasSlider) field.width = Mathf.Floor((value.width - Gap) / 2f);
+                var slider = value;
+                slider.xMin = field.xMax + Gap;
 
-            var target = DrawObject(field);
-            DrawPreview(slider, hasSlider && target != null, target);
-        }
-
-        // As the transition's targets.
-        private void DrawNodes(InspectorProperty items) {
-            list.Draw(items.Children.Count, i => items.Children[i].Draw(GUIContent.none), "Press + to add a property or a branch.", Move, Remove, marksFirstRow: true);
-            NodeUtils.DrawDuplicates(ValueEntry.SmartValue.nodes);
-        }
-
-        // The preview object, named as T; picking another ends a preview running on the one before.
-        private T DrawObject(Rect rect) {
-            var current = UnboundPreview.Get(Property);
-            if (TargetFieldUtils.Draw(rect, current, out T picked, "Preview ")) {
-                EndPreview();
-                current = picked as Object;
-                UnboundPreview.Set(Property, current);
+                var target = DrawObject(@this, field);
+                DrawPreview(@this, slider, hasSlider && target != null, target);
             }
 
-            if (current == null && Event.current.type is EventType.Repaint) GUI.Label(rect, new GUIContent(string.Empty, "An object to preview the nodes on and to capture rest values from; kept for this Editor session only."));
-            return current as T;
-        }
-
-        // The control ID is taken whether the slider shows or not, so a field drawn after the header keeps its own ID.
-        private void DrawPreview(Rect rect, bool canPreview, T target) {
-            var id = GUIUtility.GetControlID(FocusType.Passive, rect);
-            var current = Event.current;
-            if (!canPreview) {
-                if (isPreviewing) EndPreview();
-                return;
+            // As the transition's targets.
+            static void DrawNodes(TransitionUnboundTargetDrawer<T> @this, InspectorProperty items) {
+                @this.list.Draw(items.Children.Count, i => items.Children[i].Draw(GUIContent.none), "Press + to add a property or a branch.", (from, to) => Move(@this, from, to), (index) => Remove(@this, index), marksFirstRow: true);
             }
 
-            switch (current.GetTypeForControl(id)) {
-                case EventType.MouseDown when current.button is 0 && rect.Contains(current.mousePosition):
-                    GUIUtility.hotControl = id;
-                    isPreviewing = true;
-                    BeginPreview(target);
-                    Apply(ToT(current.mousePosition.x));
-                    current.Use();
-                    break;
-                case EventType.MouseDrag when GUIUtility.hotControl == id:
-                    Apply(ToT(current.mousePosition.x));
-                    current.Use();
-                    break;
-                case EventType.MouseUp when GUIUtility.hotControl == id:
-                    GUIUtility.hotControl = 0;
-                    EndPreview();
-                    current.Use();
-                    break;
-                case EventType.Layout or EventType.Repaint when isPreviewing && GUIUtility.hotControl != id:
-                    // The slider lost the pointer without a release reaching it, such as when another window took the focus.
-                    EndPreview();
-                    break;
+            // The preview object, named as T; picking another ends a preview running on the one before.
+            static T DrawObject(TransitionUnboundTargetDrawer<T> @this, Rect rect) {
+                var current = UnboundPreview.Get(@this.Property);
+                if (TargetFieldUtils.Draw(rect, current, out T picked, "Preview ")) {
+                    @this.EndPreview();
+                    current = picked as Object;
+                    UnboundPreview.Set(@this.Property, current);
+                }
+
+                if (current == null && Event.current.type is EventType.Repaint) GUI.Label(rect, new GUIContent(string.Empty, "An object to preview the nodes on kept for this Editor session only."));
+                return current as T;
             }
 
-            GUI.HorizontalSlider(rect, isPreviewing ? preview : 1f, 0f, 1f);
-            if (current.type is EventType.Repaint) GUI.Label(rect, previewTooltip);
+            // The control ID is taken whether the slider shows or not, so a field drawn after the header keeps its own ID.
+            static void DrawPreview(TransitionUnboundTargetDrawer<T> @this, Rect rect, bool canPreview, T target) {
+                var id = GUIUtility.GetControlID(FocusType.Passive, rect);
+                var current = Event.current;
+                if (!canPreview) {
+                    if (@this.isPreviewing) @this.EndPreview();
+                    return;
+                }
 
-            float ToT(float x) {
-                return Mathf.Clamp01((x - rect.x) / rect.width);
+                switch (current.GetTypeForControl(id)) {
+                    case EventType.MouseDown when current.button == 0 && rect.Contains(current.mousePosition):
+                        GUIUtility.hotControl = id;
+                        @this.isPreviewing = true;
+                        BeginPreview(@this, target);
+                        Apply(@this, ToT(current.mousePosition.x, rect));
+                        current.Use();
+                        break;
+                    case EventType.MouseDrag when GUIUtility.hotControl == id:
+                        Apply(@this, ToT(current.mousePosition.x, rect));
+                        current.Use();
+                        break;
+                    case EventType.MouseUp when GUIUtility.hotControl == id:
+                        GUIUtility.hotControl = 0;
+                        @this.EndPreview();
+                        current.Use();
+                        break;
+                    case EventType.Layout or EventType.Repaint when @this.isPreviewing && GUIUtility.hotControl != id:
+                        // The slider lost the pointer without a release reaching it, such as when another window took the focus.
+                        @this.EndPreview();
+                        break;
+                }
+
+                GUI.HorizontalSlider(rect, @this.isPreviewing ? @this.preview : 1f, 0f, 1f);
+                if (current.type is EventType.Repaint) GUI.Label(rect, previewTooltip);
+
+                static float ToT(float x, Rect rect) {
+                    return Mathf.Clamp01((x - rect.x) / rect.width);
+                }
             }
-        }
 
-        private void BeginPreview(T target) {
-            var unbound = ValueEntry.SmartValue;
-            var writes = new List<(object Instance, PropertyInfo Member)>();
-            foreach (var node in unbound.nodes.OfType<IUntypedNode>()) node.ListWrites(target, writes);
+            static void BeginPreview(TransitionUnboundTargetDrawer<T> @this, T target) {
+                var unbound = @this.ValueEntry.SmartValue;
+                var writes = new List<(object Instance, PropertyInfo Member)>();
+                foreach (var node in unbound.nodes.OfType<IUntypedNode>()) node.ListWrites(target, writes);
 
-            TransitionPreview.Begin(this, t => unbound.Apply(target, t), writes);
-        }
+                TransitionPreview.Begin(@this, t => unbound.Apply(target, t), writes, new object[] { unbound });
+            }
 
-        private void Apply(float t) {
-            preview = t;
-            TransitionPreview.Apply(this, t);
+            static void Apply(TransitionUnboundTargetDrawer<T> @this, float t) {
+                @this.preview = t;
+                TransitionPreview.Apply(@this, t);
+            }
+
+            static void ShowAdd(TransitionUnboundTargetDrawer<T> @this, Rect button) {
+                NodeUtils.ShowAdd(button, typeof(T), true, make => NodeUtils.Run(@this.Property, () => NodeUtils.Add(@this.Property, value => (TransitionUnboundTarget<T>)value, make)));
+            }
+
+            // A window asked for outside any drawing, such as from a menu, opens on the next layout under the header.
+            static void OpenPendingWindow(TransitionUnboundTargetDrawer<T> @this) {
+                if (@this.pendingWindow == null || Event.current.type is not EventType.Layout) return;
+
+                var open = @this.pendingWindow;
+                @this.pendingWindow = null;
+                open(@this.headerRect);
+            }
+
+            static void Move(TransitionUnboundTargetDrawer<T> @this, int from, int to) {
+                NodeUtils.Move(@this.Property, value => ((TransitionUnboundTarget<T>)value).nodes, from, to);
+            }
+
+            static void Remove(TransitionUnboundTargetDrawer<T> @this, int index) {
+                NodeUtils.Remove(@this.Property, value => ((TransitionUnboundTarget<T>)value).nodes, index);
+            }
         }
 
         private void EndPreview() {
             isPreviewing = false;
             TransitionPreview.End(this);
-        }
-
-        private void ShowAdd(Rect button) {
-            NodeUtils.ShowAdd(button, typeof(T), NodeUtils.ListWritten(ValueEntry.SmartValue.nodes), make => NodeUtils.Run(Property, () => NodeUtils.Add(Property, value => (TransitionUnboundTarget<T>)value, make)));
-        }
-
-        private void Move(int from, int to) {
-            NodeUtils.Move(Property, value => ((TransitionUnboundTarget<T>)value).nodes, from, to);
-        }
-
-        private void Remove(int index) {
-            NodeUtils.Remove(Property, value => ((TransitionUnboundTarget<T>)value).nodes, index);
         }
 
         // Into Odin's context menu of the field: a target preset holds the nodes of a target, so it carries them both ways.
@@ -170,31 +186,22 @@ namespace RiseOn.Transitions.Editor {
                     var choices = PresetUtils.Find<TransitionTargetPreset>()
                         .Where(preset => preset.target != null && preset.target.TargetType.IsAssignableFrom(typeof(T)))
                         .Select(preset => new SearchChoice<TransitionTargetPreset>(preset.name, preset));
-                    ChoiceSearchWindow.Open(rect, "Preset", choices, (TransitionTargetPreset preset) => NodeUtils.Run(Property, () => Apply(preset)));
+                    ChoiceSearchWindow.Open(rect, "Preset", choices, (TransitionTargetPreset preset) => NodeUtils.Run(Property, () => Apply(this, preset)));
                 };
                 InternalEditorUtility.RepaintAllViews();
             });
-        }
 
-        // A window asked for outside any drawing, such as from a menu, opens on the next layout under the header.
-        private void OpenPendingWindow() {
-            if (pendingWindow == null || Event.current.type is not EventType.Layout) return;
+            // The preset's nodes replace the unbound target's; set up for T or a base of it, they take a T as they are.
+            static void Apply(TransitionUnboundTargetDrawer<T> @this, TransitionTargetPreset preset) {
+                @this.Property.RecordForUndo($"Apply {preset.name}", true);
+                for (var i = 0; i < @this.ValueEntry.ValueCount; i++) {
+                    var unbound = @this.ValueEntry.Values[i];
+                    unbound.nodes.Clear();
+                    foreach (var node in ((IUntypedTarget)PresetUtils.Copy(preset.target)).Nodes) unbound.nodes.Add((ITransitionNode<T>)node);
+                }
 
-            var open = pendingWindow;
-            pendingWindow = null;
-            open(headerRect);
-        }
-
-        // The preset's nodes replace the unbound target's; set up for T or a base of it, they take a T as they are.
-        private void Apply(TransitionTargetPreset preset) {
-            Property.RecordForUndo($"Apply {preset.name}", true);
-            for (var i = 0; i < ValueEntry.ValueCount; i++) {
-                var unbound = ValueEntry.Values[i];
-                unbound.nodes.Clear();
-                foreach (var node in ((IUntypedTarget)PresetUtils.Copy(preset.target)).Nodes) unbound.nodes.Add((ITransitionNode<T>)node);
+                @this.ValueEntry.Values.ForceMarkDirty();
             }
-
-            ValueEntry.Values.ForceMarkDirty();
         }
     }
 }

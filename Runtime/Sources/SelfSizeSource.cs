@@ -8,8 +8,17 @@ namespace RiseOn.Transitions {
     /// </summary>
     [Serializable, TypeRegistryItem("Self Size", "Measure")]
     public sealed class SelfSizeSource : ITransitionSource<Component, Vector2> {
-        public Vector2 Evaluate(float t, Component target) {
-            return target.transform is RectTransform rect ? rect.rect.size : Vector2.zero;
+        [NonSerialized] private bool isReported;
+
+        public bool TryEvaluate(float t, Component target, out Vector2 value) {
+            value = default;
+            if (target != null && target.transform is RectTransform rect) {
+                value = rect.rect.size;
+                return true;
+            }
+
+            if (!isReported) TransitionLog.Once(ref isReported, "The SelfSize source requires a target on a RectTransform; its consuming modifier contributes identity.");
+            return false;
         }
     }
 }

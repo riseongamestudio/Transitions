@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace RiseOn.Transitions {
     /// <summary>
-    /// The sum of several sources; nothing when empty.<br/>
+    /// The sum of several sources; invalid when empty.<br/>
     /// Needs an <see cref="IAddition&lt;V&gt;"/> for <typeparamref name="V"/>.
     /// </summary>
     [Serializable, TypeRegistryItem("Sum", "Combine")]
@@ -22,27 +22,28 @@ namespace RiseOn.Transitions {
             foreach (var source in sources) this.sources.Add(source);
         }
 
-        public V Evaluate(float t, T target) {
-            var addition = Operation<IAddition<V>>.Instance;
-            if (addition == null) {
-                TransitionLog.Once(ref isReported, $"No {nameof(IAddition<V>)}<{typeof(V).Name}> is implemented; the sum is the first source alone.");
+        public bool TryEvaluate(float t, T target, out V value) {
+            value = default;
+            var operation = Operation<IAddition<V>>.Instance;
+            if (operation == null || sources == null || sources.Count == 0) {
+                if (!isReported) TransitionLog.Once(ref isReported, $"The Sum source requires IAddition<{typeof(V).Name}> and at least one child source; its consuming modifier contributes identity.");
+                return false;
             }
 
             var sum = default(V);
-            var isFirst = true;
             for (var i = 0; i < sources.Count; i++) {
-                if (sources[i] == null) continue;
-
-                var value = sources[i].Evaluate(t, target);
-                if (isFirst) {
-                    sum = value;
-                    isFirst = false;
-                } else if (addition != null) {
-                    sum = addition.Apply(sum, value);
+                if (sources[i] == null) {
+                    if (!isReported) TransitionLog.Once(ref isReported, "The Sum source has a null child source; its consuming modifier contributes identity.");
+                    return false;
                 }
+
+                if (!sources[i].TryEvaluate(t, target, out var child)) return false;
+
+                sum = i == 0 ? child : operation.Apply(sum, child);
             }
 
-            return sum;
+            value = sum;
+            return true;
         }
     }
 }

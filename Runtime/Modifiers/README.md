@@ -2,57 +2,43 @@
 
 [← Lớp nền](../README.md)
 
-Modifier nhận giá trị lúc nghỉ của property (`input`), `t` và target, trả giá trị để
-ghi. Mỗi property có đúng một modifier; nhiều phép thì gộp bằng `Chain`.
+Modifier trả thay đổi tương đối dưới dạng TransitionVelocity, không trả giá trị member
+cuối cùng. Nhiều node trên một member cùng mix quanh rest chung.
 
-```csharp
-public interface ITransitionModifier<in T, V> {
-    V Apply(V input, float t, T target);
-}
-```
-
-## Có sẵn
-
-| Modifier | Công thức | Chứa | Cần |
-|---|---|---|---|
-| `Override` | `x' = source` | Một source | |
-| `Addition` | `x' = x + source` | Một source | `IAddition<V>` |
-| `Multiplication` | `x' = x · source` | Một source | `IMultiplication<V>` |
-| `Blend` | `x' = (1 − w) · x + w · source` | Source đích, source trọng số `w` (float) | `IInterpolation<V>` |
-| `Chain` | Chạy lần lượt, mỗi cái nhận kết quả cái trước | Danh sách modifier | |
-| `Axis` | Chạy một modifier `float` trên một trục, giữ nguyên các trục khác | Tên trục, một modifier `float` | Trục đăng ký trong `ValueAxes` |
-
-Ví dụ:
+## Chọn phép
 
 | Muốn | Dựng |
 |---|---|
-| Trượt từ dưới lên | `anchoredPosition`: `Addition` ← `Tween` (`Offset` Down → `Constant` 0) |
-| Mờ từ 0 lên giá trị gốc | `alpha`: `Multiplication` ← `Tween` (0 → 1) |
-| Nảy dọc 10% | `localScale`: `Axis` y ← `Multiplication` ← `Sum` (`Constant` 1, `Curve` 0 → 0.1 → 0) |
-| Lóe trắng rồi về màu gốc | `color`: `Blend` ← đích `Constant` trắng, trọng số `Curve` 0 → 1 → 0 |
-| Chỉ trục y | `anchoredPosition`: `Axis` y ← `Addition` ← … |
+| Trượt từ dưới lên | anchoredPosition: Addition ← Offset Down |
+| Mờ từ 0 lên rest | alpha: Multiplication ← Constant 0 |
+| Bật lên từ nhỏ | localScale: Multiplication ← Constant (0,0,0), ease OutBack |
+| Trắng rồi về màu nghỉ | color: Blend, To trắng, Weight 1 |
+| Xoay tương đối | localRotation: Rotation ← quaternion |
+| Chỉ tác động y | anchoredPosition: Axis y ← Addition |
 
-Trong ô chọn, modifier thiếu operation cho `V` hiện màu xám kèm lý do, ví dụ
-`Addition (needs IAddition<Boolean>)`.
+Addition, Multiplication và Blend cần IAffine; Rotation cần IRotation. Bounds có sáu
+kênh nên không hỗ trợ affine. Bộ chọn làm xám khối thiếu operation cho kiểu giá trị.
+
+Source đọc tại t gốc và target hiện tại; Range chỉ remap tiến độ cho Ease. Nội suy
+tham số không kẹp nên ease có thể vượt quá. Axis dùng đồng hồ của modifier con.
+Source có thể thay đổi theo t; source không cần tự kết thúc ở identity.
+
+Tại t >= 1, pack vẫn giữ rest và đánh dấu node được chạm, nhưng không gọi modifier
+(kể cả modifier con trong Axis), mà gửi identity vào mixer. Khi modifier được gọi,
+ease sai đầu cuối, NaN hoặc vô cực được báo một lần; modifier bị bỏ qua và đóng góp
+identity ở mọi t cho tới khi sửa ease. Inspector cũng cảnh báo cùng hành vi. Nguồn trả
+false từ TryEvaluate cũng làm modifier đóng góp identity; node vẫn được đánh dấu chạm,
+không dùng value trả kèm.
 
 ## Viết modifier mới
 
-Cài `ITransitionModifier<T, V>`, gắn `[Serializable]`, constructor không tham số:
+Cài ITransitionModifier, dùng Serializable và constructor không tham số cho Inspector.
+Chọn T rộng nhất phù hợp; không đọc target thì dùng object hoặc generic.
 
-```csharp
-// Snaps the value to a grid: a step that is not linear in the input, so no built-in block makes it.
-[Serializable, TypeRegistryItem("Snap")]
-public sealed class SnapModifier<T> : ITransitionModifier<T, Vector2> where T : class {
-    [SerializeField] private float cell = 10f;
+Trả velocity qua TransitionMix.Affine(alpha, beta) hoặc TransitionMix.Rotation(rotation).
+Gắn RequiresOperation để bộ chọn biết làm xám khối thiếu phép. Thiếu phép thì
+TransitionMix báo một lần cho mỗi kiểu giá trị V và mỗi loại operation (affine hoặc rotation), rồi trả identity.
 
-    public Vector2 Apply(Vector2 input, float t, T target) {
-        return t >= 1f ? input : new Vector2(Mathf.Round(input.x / cell), Mathf.Round(input.y / cell)) * cell;
-    }
-}
-```
-
-- `T` khai rộng nhất có thể; không đọc target thì để generic hoặc `object`.
-- Cần phép trên `V` thì lấy `Operation<IAddition<V>>.Instance` (null khi chưa có ai cài),
-  và gắn `[RequiresOperation(typeof(IAddition<>))]` để ô chọn làm xám khi thiếu.
-- Lỗi cấu hình thì log một lần rồi trả `input`, không ném exception.
-- Theo các [luật](../README.md#luật): thuần, và trả đúng `input` tại `t` = 1.
+Giữ hàm thuần theo t và dữ liệu nguồn: không tích lũy theo frame, không đọc member đang
+được mix. Pack bỏ qua kết quả tại t >= 1 và dùng identity để bảo đảm kết thúc đúng rest;
+modifier không cần tự trả default tại đó. Xem [luật](../README.md#luật).

@@ -1,33 +1,15 @@
-# Giá trị
+# Trục giá trị
 
 [← RiseOn.Transitions](../../README.md)
 
-| Kiểu | Việc |
-|---|---|
-| `ValueAxes` | Tên và cách đọc ghi từng trục `float` của struct, cho `Axis` và `Vector` |
+ValueAxes là lớp đọc/ghi trục **float** cho Axis và Vector, khác kênh **double** của
+IAffine. Không dùng ValueAxes khi cần giữ chính xác số nguyên lớn: đọc qua float có thể
+mất chính xác từ 2^24. Mix affine ghi offset lên rest nguyên gốc nên giữ được phần cộng
+nhỏ cả với long ngoài ±2^53; hệ số và delta vẫn có độ chính xác của double.
 
-Ease dùng `EaseExt` của [`com.riseon.utils.litmotion`](https://github.com/riseongamestudio/Utils/tree/main/LitMotion#readme),
-hướng dùng `DirectionExt` của [`com.riseon.utils`](https://github.com/riseongamestudio/Utils/tree/main/Core#readme).
+Struct mới cần đăng ký tên trục và delegate đọc/ghi có kiểu. Đăng ký cả khi khởi động
+runtime và trong Editor để cùng dùng được ở bộ chọn. Ô chọn làm xám kiểu chưa đăng ký.
+Delegate ghi trả bản sao đã đổi một trục; không sửa những trục còn lại.
 
-## ValueAxes
-
-`Vector2/3/4`, `Vector2Int/3Int` (làm tròn khi ghi), `Color` và `Rect` có sẵn. Struct
-khác thì đăng ký tên trục, cách đọc một trục và cách trả bản sao đã đổi một trục:
-
-```csharp
-public static class GameAxes {
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-#if UNITY_EDITOR
-    [UnityEditor.InitializeOnLoadMethod]
-#endif
-    private static void Register() {
-        ValueAxes.Register<Range>(new[] { "min", "max" },
-            static (range, i) => i is 0 ? range.min : range.max,
-            static (range, i, value) => i is 0 ? new Range(value, range.max) : new Range(range.min, value));
-    }
-}
-```
-
-Đăng ký lúc chạy để `Axis`, `Vector` dùng được, và trong Editor để ô chọn liệt kê trục.
-Ô chọn chỉ đưa ra struct đã đăng ký cho tham số trục; kiểu chưa đăng ký mà Odin tự suy ra
-thì hiện xám. Đọc ghi qua delegate có kiểu, không cấp phát.
+Ease dùng EaseExt của com.riseon.utils.litmotion; hướng dùng DirectionExt của
+com.riseon.utils. Chọn custom angle của DirectionExt khi hướng không trùng trục.

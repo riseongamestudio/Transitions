@@ -5,7 +5,8 @@
     /// </summary>
     /// <typeparam name="T">What it reads off the target; declare the widest type that still works, <see cref="object"/> when it reads nothing.</typeparam>
     [TransitionBlock]
-    public interface ITransitionSource<in T, out V> {
-        V Evaluate(float t, T target);
+    public interface ITransitionSource<in T, V> {
+        /// <summary>Produces a value, or reports invalid configuration once and returns false so the consuming modifier contributes identity.</summary>
+        bool TryEvaluate(float t, T target, out V value);
     }
 }

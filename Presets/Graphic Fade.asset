@@ -31,8 +31,6 @@ MonoBehaviour:
       type: {class: 'TransitionProperty`2[[UnityEngine.UI.Graphic, UnityEngine.UI],[UnityEngine.Color, UnityEngine.CoreModule]]', ns: RiseOn.Transitions, asm: RiseOn.Transitions}
       data:
         member: color
-        customRest: 0
-        rest: {r: 0, g: 0, b: 0, a: 0}
         modifier:
           rid: 4316843818643620140
     - rid: 4316843818643620140
@@ -44,15 +42,8 @@ MonoBehaviour:
     - rid: 4316843818643620141
       type: {class: 'MultiplicationModifier`2[[UnityEngine.UI.Graphic, UnityEngine.UI],[System.Single, mscorlib]]', ns: RiseOn.Transitions, asm: RiseOn.Transitions}
       data:
-        source:
-          rid: 4316843818643620142
-    - rid: 4316843818643620142
-      type: {class: 'TweenSource`2[[UnityEngine.UI.Graphic, UnityEngine.UI],[System.Single, mscorlib]]', ns: RiseOn.Transitions, asm: RiseOn.Transitions}
-      data:
         from:
           rid: 4316843818643620143
-        to:
-          rid: 4316843818643620144
         range: {x: 0, y: 1}
         ease:
           ease: 5
@@ -84,7 +75,3 @@ MonoBehaviour:
       type: {class: 'ConstantSource`1[[System.Single, mscorlib]]', ns: RiseOn.Transitions, asm: RiseOn.Transitions}
       data:
         value: 0
-    - rid: 4316843818643620144
-      type: {class: 'ConstantSource`1[[System.Single, mscorlib]]', ns: RiseOn.Transitions, asm: RiseOn.Transitions}
-      data:
-        value: 1

@@ -6,7 +6,8 @@ using UnityEngine;
 
 namespace RiseOn.Transitions {
     /// <summary>
-    /// Goes from <see cref="From"/> to <see cref="To"/> over a part of the clock, eased, holding <see cref="From"/> before it and <see cref="To"/> after it.<br/>
+    /// Interpolates between <see cref="From"/> and <see cref="To"/> over a part of the clock, holding the interpolation at ease(0) before it and ease(1) after it.<br/>
+    /// These are exactly From and To only when ease(0) = 0 and ease(1) = 1.<br/>
     /// Needs an <see cref="IInterpolation&lt;V&gt;"/> for <typeparamref name="V"/>.
     /// </summary>
     [Serializable, TypeRegistryItem("Tween", "Value")]
@@ -39,16 +40,18 @@ namespace RiseOn.Transitions {
 
         public ITransitionSource<T, V> To => to;
 
-        public V Evaluate(float t, T target) {
-            var end = to == null ? default : to.Evaluate(t, target);
+        public bool TryEvaluate(float t, T target, out V value) {
+            value = default;
             var interpolation = Operation<IInterpolation<V>>.Instance;
-            if (interpolation == null) {
-                TransitionLog.Once(ref isReported, $"No {nameof(IInterpolation<V>)}<{typeof(V).Name}> is implemented; the tween holds its end value.");
-                return end;
+            if (interpolation == null || from == null || to == null) {
+                if (!isReported) TransitionLog.Once(ref isReported, $"The Tween source requires IInterpolation<{typeof(V).Name}> and both child sources; its consuming modifier contributes identity.");
+                return false;
             }
 
-            var start = from == null ? default : from.Evaluate(t, target);
-            return interpolation.Apply(start, end, ease.Evaluate(TransitionUtils.Remap(t, range.x, range.y)));
+            if (!from.TryEvaluate(t, target, out var start) || !to.TryEvaluate(t, target, out var end)) return false;
+
+            value = interpolation.Apply(start, end, ease.Evaluate(TransitionUtils.Remap(t, range.x, range.y)));
+            return true;
         }
     }
 }

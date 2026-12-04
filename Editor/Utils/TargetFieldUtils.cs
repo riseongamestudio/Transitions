@@ -27,7 +27,7 @@ namespace RiseOn.Transitions.Editor {
             EditorGUI.BeginChangeCheck();
             var field = SirenixEditorFields.UnityObjectField(rect, current, fieldType, true);
             GUI.contentColor = contentColor;
-            if (isRetitled) DrawTitle<T>(rect, current, prefix);
+            if (isRetitled) DrawTitle(rect, current, prefix);
 
             picked = null;
             if (!EditorGUI.EndChangeCheck()) return false;
@@ -39,28 +39,28 @@ namespace RiseOn.Transitions.Editor {
                 _ => null
             };
             return field == null || picked != null;
-        }
 
-        // The object's icon and name, then T's name, where and as Odin draws its object field's text.
-        private static void DrawTitle<T>(Rect field, Object current, string prefix) {
-            var text = $"{prefix}{(current != null ? current.name : "None")} ({(typeof(T).IsGenericType ? typeof(T).GetNiceName() : ObjectNames.NicifyVariableName(typeof(T).Name))})";
-            var icon = current != null ? EditorGUIUtility.ObjectContent(current, current.GetType()).image : null;
+            // The object's icon and name, then T's name, where and as Odin draws its object field's text.
+            static void DrawTitle(Rect field, Object current, string prefix) {
+                var text = $"{prefix}{(current != null ? current.name : "None")} ({(typeof(T).IsGenericType ? typeof(T).GetNiceName() : ObjectNames.NicifyVariableName(typeof(T).Name))})";
+                var icon = current != null ? EditorGUIUtility.ObjectContent(current, current.GetType()).image : null;
 
-            var title = field;
-            title.width -= field.height + OpenButtonWidth;
-            title = title.Padding(0f, 1.5f);
-            title.position += new Vector2(.5f, .5f);
-            if (icon == null) title.x += 2f;
-            title = title.AddXMin(2f);
+                var title = field;
+                title.width -= field.height + OpenButtonWidth;
+                title = title.Padding(0f, 1.5f);
+                title.position += new Vector2(.5f, .5f);
+                if (icon == null) title.x += 2f;
+                title = title.AddXMin(2f);
 
-            var iconSize = EditorGUIUtility.GetIconSize();
-            EditorGUIUtility.SetIconSize(new Vector2(12f, 12f));
-            if (SirenixGUIStyles.Label.CalcWidth(text) > title.width) {
-                GUI.Label(title.TakeFromRight(12f), "...", SirenixGUIStyles.Label);
+                var iconSize = EditorGUIUtility.GetIconSize();
+                EditorGUIUtility.SetIconSize(new Vector2(12f, 12f));
+                if (SirenixGUIStyles.Label.CalcWidth(text) > title.width) {
+                    GUI.Label(title.TakeFromRight(12f), "...", SirenixGUIStyles.Label);
+                }
+
+                GUI.Label(title, new GUIContent(text, icon), SirenixGUIStyles.Label);
+                EditorGUIUtility.SetIconSize(iconSize);
             }
-
-            GUI.Label(title, new GUIContent(text, icon), SirenixGUIStyles.Label);
-            EditorGUIUtility.SetIconSize(iconSize);
         }
     }
 }

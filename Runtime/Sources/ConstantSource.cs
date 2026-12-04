@@ -17,8 +17,9 @@ namespace RiseOn.Transitions {
             this.value = value;
         }
 
-        public V Evaluate(float t, object target) {
-            return value;
+        public bool TryEvaluate(float t, object target, out V value) {
+            value = this.value;
+            return true;
         }
     }
 }

@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Linq;
-using RiseOn.Serializables;
 using RiseOn.Utils.Editor;
 using RiseOn.Utils.Editor.SearchWindow;
 using Sirenix.OdinInspector;
@@ -13,12 +12,12 @@ using UnityEngine;
 
 namespace RiseOn.Transitions.Editor {
     /// <summary>
-    /// Draws a <see cref="TransitionTarget&lt;T&gt;"/> in place of Odin's reference header: one row laid out as any field row, a foldout and the label in the label column, the label showing the object's name grayed out while empty, then the object in the value column and a + button that adds a node: a property writing one of the members of <typeparamref name="T"/> worth writing, those already written grayed out, or a branch reaching another object from it, as <see cref="NodeUtils.ShowAdd"/> picks it.<br/>
+    /// Draws a <see cref="TransitionTarget&lt;T&gt;"/> in place of Odin's reference header: one row laid out as any field row, a foldout and the label in the label column, the label showing the object's name grayed out while empty, then the object in the value column and a + button that adds a node: a property writing one of the members of <typeparamref name="T"/> worth writing, or a branch reaching another object from it, as <see cref="NodeUtils.ShowAdd"/> picks it.<br/>
     /// The nodes follow as <see cref="SectionRows"/>, with no header of their own: the row is theirs.<br/>
     /// Its context menu changes <typeparamref name="T"/>, which drops the nodes, as they were set up for the type it had, and saves or applies a preset.
     /// </summary>
     [DrawerPriority(0, 0, 2001)]
-    public sealed class TransitionTargetDrawer<T> : OdinValueDrawer<TransitionTarget<T>>, IDefinesGenericMenuItems where T : class {
+    internal sealed class TransitionTargetDrawer<T> : OdinValueDrawer<TransitionTarget<T>>, IDefinesGenericMenuItems where T : class {
         private const float AddWidth = 18f;
 
         private static GUIStyle placeholderStyle;
@@ -29,95 +28,105 @@ namespace RiseOn.Transitions.Editor {
         private Action<Rect> pendingWindow;
 
         protected override void DrawPropertyLayout(GUIContent label) {
-            DrawHeader();
-            OpenPendingWindow();
+            DrawHeader(this);
+            OpenPendingWindow(this);
 
             if (SirenixEditorGUI.BeginFadeGroup(this, Property.State.Expanded)) {
                 // The row keeps a margin of 2 below it; this makes it the item's padding, so the nodes sit as far from the row as from the item's edges.
                 GUILayout.Space(1f);
                 var nodes = Property.Children[nameof(TransitionTarget<T>.nodes)].Children[0];
-                list.Draw(nodes.Children.Count, i => nodes.Children[i].Draw(GUIContent.none), "Press + to add a property or a branch.", Move, Remove, marksFirstRow: true);
-                NodeUtils.DrawDuplicates(ValueEntry.SmartValue.nodes);
+                list.Draw(nodes.Children.Count, i => nodes.Children[i].Draw(GUIContent.none), "Press + to add a property or a branch.", (from, to) => Move(this, from, to), (index) => Remove(this, index), marksFirstRow: true);
             }
 
             SirenixEditorGUI.EndFadeGroup();
-        }
 
-        // Laid out as any field row: the foldout and the label in the label column, the object and the + button in the value column.
-        // The label and the object are drawn by hand into their rects, inside Unity's property scope, which draws their prefab override marks.
-        private void DrawHeader() {
-            var row = EditorGUILayout.GetControlRect();
-            var value = SectionRows.MarkFirstRow(row, out var prefix);
-            var add = value.TakeFromRight(AddWidth);
-            if (Event.current.type is EventType.Repaint) headerRect = row;
+            // Laid out as any field row: the foldout and the label in the label column, the object and the + button in the value column.
+            // The label and the object are drawn by hand into their rects, inside Unity's property scope, which draws their prefab override marks.
+            static void DrawHeader(TransitionTargetDrawer<T> @this) {
+                var row = EditorGUILayout.GetControlRect();
+                var value = SectionRows.MarkFirstRow(row, out var prefix);
+                var add = value.TakeFromRight(AddWidth);
+                if (Event.current.type is EventType.Repaint) @this.headerRect = row;
 
-            GUIHelper.PushIndentLevel(0);
-            Property.State.Expanded = SirenixEditorGUI.Foldout(ref prefix, GUIUtility.GetControlID(FocusType.Passive, prefix), GUIContent.none, Property.State.Expanded, false);
-            DrawLabel(prefix);
-            DrawObject(value.SubXMax(2f));
-            if (Section.IconButton(add, SdfIconType.Plus, "Add a property or a branch")) ShowAdd(add);
-            GUIHelper.PopIndentLevel();
-        }
+                GUIHelper.PushIndentLevel(0);
+                var wasExpanded = @this.Property.State.Expanded;
+                var alt = Event.current.alt;
+                @this.Property.State.Expanded = SirenixEditorGUI.Foldout(ref prefix, GUIUtility.GetControlID(FocusType.Passive, prefix), GUIContent.none, @this.Property.State.Expanded, false);
+                if (alt && wasExpanded != @this.Property.State.Expanded) Section.SetExpandedRecursively(@this.Property, @this.Property.State.Expanded);
+                DrawLabel(@this, prefix);
+                DrawObject(@this, value.SubXMax(2f));
+                if (Section.IconButton(add, SdfIconType.Plus, "Add a property or a branch")) ShowAdd(@this, add);
+                GUIHelper.PopIndentLevel();
+            }
 
-        private void DrawLabel(Rect rect) {
-            var label = Property.Children[nameof(TransitionTarget<T>.label)];
-            var serialized = FindSerialized(label);
-            if (serialized != null) EditorGUI.BeginProperty(rect, GUIContent.none, serialized);
+            static void DrawLabel(TransitionTargetDrawer<T> @this, Rect rect) {
+                var label = @this.Property.Children[nameof(TransitionTarget<T>.label)];
+                var serialized = FindSerialized(label);
+                if (serialized != null) EditorGUI.BeginProperty(rect, GUIContent.none, serialized);
 
-            // Named after the property, so the placeholder knows when the field is being typed in.
-            var controlName = label.Path;
-            EditorGUI.BeginChangeCheck();
-            GUI.SetNextControlName(controlName);
-            var text = EditorGUI.TextField(rect, (string)label.ValueEntry.WeakSmartValue);
-            if (EditorGUI.EndChangeCheck()) label.ValueEntry.WeakSmartValue = text;
+                // Named after the property, so the placeholder knows when the field is being typed in.
+                var controlName = label.Path;
+                EditorGUI.BeginChangeCheck();
+                GUI.SetNextControlName(controlName);
+                var text = EditorGUI.TextField(rect, (string)label.ValueEntry.WeakSmartValue);
+                if (EditorGUI.EndChangeCheck()) label.ValueEntry.WeakSmartValue = text;
 
-            if (serialized != null) EditorGUI.EndProperty();
-            if (!string.IsNullOrEmpty(text) || Event.current.type is not EventType.Repaint || GUI.GetNameOfFocusedControl() == controlName) return;
+                if (serialized != null) EditorGUI.EndProperty();
+                if (!string.IsNullOrEmpty(text) || Event.current.type is not EventType.Repaint || GUI.GetNameOfFocusedControl() == controlName) return;
 
-            // The object's name, grayed out in the empty field while it is not typed in: an empty label leaves the target named after its object.
-            var source = ((IUntypedTarget)ValueEntry.SmartValue).Object;
-            placeholderStyle ??= new GUIStyle(EditorStyles.textField) { normal = { background = null, textColor = SirenixGUIStyles.LeftAlignedGreyLabel.normal.textColor } };
-            placeholderStyle.Draw(rect, new GUIContent(source != null ? source.name : "None"), false, false, false, false);
-        }
+                // The object's name, grayed out in the empty field while it is not typed in: an empty label leaves the target named after its object.
+                var source = ((IUntypedTarget)@this.ValueEntry.SmartValue).Object;
+                placeholderStyle ??= new GUIStyle(EditorStyles.textField) { normal = { background = null, textColor = SirenixGUIStyles.LeftAlignedGreyLabel.normal.textColor } };
+                placeholderStyle.Draw(rect, new GUIContent(source != null ? source.name : "None"), false, false, false, false);
+            }
 
-        // The object, named as T, in Unity's property scope, which draws its prefab override mark.
-        private void DrawObject(Rect rect) {
-            var target = Property.Children[nameof(TransitionTarget<T>.target)];
-            var serialized = FindSerialized(target);
-            if (serialized != null) EditorGUI.BeginProperty(rect, GUIContent.none, serialized);
+            // The object, named as T, in Unity's property scope, which draws its prefab override mark.
+            static void DrawObject(TransitionTargetDrawer<T> @this, Rect rect) {
+                var target = @this.Property.Children[nameof(TransitionTarget<T>.target)];
+                var serialized = FindSerialized(target);
+                if (serialized != null) EditorGUI.BeginProperty(rect, GUIContent.none, serialized);
 
-            if (TargetFieldUtils.Draw(rect, ((IUntypedTarget)ValueEntry.SmartValue).Object, out T picked)) target.ValueEntry.WeakSmartValue = new SerObject<T>(picked);
+                if (TargetFieldUtils.Draw(rect, ((IUntypedTarget)@this.ValueEntry.SmartValue).Object, out T picked)) {
+                    @this.Property.RecordForUndo("Change Transition Target", true);
+                    for (var i = 0; i < @this.ValueEntry.ValueCount; i++) @this.ValueEntry.Values[i].Target = picked;
+                    @this.ValueEntry.Values.ForceMarkDirty();
+                }
 
-            if (serialized != null) EditorGUI.EndProperty();
-        }
+                if (serialized != null) EditorGUI.EndProperty();
+            }
 
-        private static SerializedProperty FindSerialized(InspectorProperty property) {
-            return property.Tree.UnitySerializedObject?.FindProperty(property.UnityPropertyPath);
-        }
+            static SerializedProperty FindSerialized(InspectorProperty property) {
+                return property.Tree.UnitySerializedObject?.FindProperty(property.UnityPropertyPath);
+            }
 
-        // The node to add, or None first, for a node to set up later; closing the window adds nothing.
-        private void ShowAdd(Rect button) {
-            NodeUtils.ShowAdd(button, typeof(T), NodeUtils.ListWritten(ValueEntry.SmartValue.nodes), make => NodeUtils.Run(Property, () => NodeUtils.Add(Property, Nodes, make)));
-        }
+            // The node to add, or None first, for a node to set up later; closing the window adds nothing.
+            static void ShowAdd(TransitionTargetDrawer<T> @this, Rect button) {
+                NodeUtils.ShowAdd(button, typeof(T), true, make => NodeUtils.Run(@this.Property, () => NodeUtils.Add(@this.Property, value => (TransitionTarget<T>)value, make)));
+            }
 
-        private void Move(int from, int to) {
-            NodeUtils.Move(Property, value => ((TransitionTarget<T>)value).nodes, from, to);
-        }
+            static void OpenPendingWindow(TransitionTargetDrawer<T> @this) {
+                if (@this.pendingWindow == null || Event.current.type is not EventType.Layout) return;
 
-        private void Remove(int index) {
-            NodeUtils.Remove(Property, value => ((TransitionTarget<T>)value).nodes, index);
-        }
+                var open = @this.pendingWindow;
+                @this.pendingWindow = null;
+                open(@this.headerRect);
+            }
 
-        private static IUntypedNodes Nodes(object value) {
-            return (TransitionTarget<T>)value;
+            static void Move(TransitionTargetDrawer<T> @this, int from, int to) {
+                NodeUtils.Move(@this.Property, value => ((TransitionTarget<T>)value).nodes, from, to);
+            }
+
+            static void Remove(TransitionTargetDrawer<T> @this, int index) {
+                NodeUtils.Remove(@this.Property, value => ((TransitionTarget<T>)value).nodes, index);
+            }
         }
 
         public void PopulateGenericMenu(InspectorProperty property, GenericMenu genericMenu) {
             // Both pick among the types of the object, so they need one, and one target to work them out from.
             var source = ((IUntypedTarget)ValueEntry.SmartValue).Object;
-            var canPick = source != null && ValueEntry.ValueCount is 1;
-            AddItem("Change Type", canPick, () => Request(ShowChangeType));
-            AddItem("Replace Type", canPick, () => Request(ShowReplaceType));
+            var canPick = source != null && ValueEntry.ValueCount == 1;
+            AddItem(genericMenu, "Change Type", canPick, () => Request(this, (under) => ShowChangeType(this, under)));
+            AddItem(genericMenu, "Replace Type", canPick, () => Request(this, (under) => ShowReplaceType(this, under)));
 
             genericMenu.AddItem(new GUIContent("Save as Preset"), false, () => {
                 var preset = ScriptableObject.CreateInstance<TransitionTargetPreset>();
@@ -125,70 +134,66 @@ namespace RiseOn.Transitions.Editor {
                 PresetUtils.Save(preset, string.IsNullOrEmpty(preset.target.Label) ? typeof(T).Name : preset.target.Label);
             });
 
-            genericMenu.AddItem(new GUIContent("Apply Preset"), false, () => Request(ShowPresets));
+            genericMenu.AddItem(new GUIContent("Apply Preset"), false, () => Request(this, (under) => ShowPresets(this, under)));
 
-            void AddItem(string text, bool isEnabled, GenericMenu.MenuFunction run) {
+            static void AddItem(GenericMenu genericMenu, string text, bool isEnabled, GenericMenu.MenuFunction run) {
                 if (isEnabled) genericMenu.AddItem(new GUIContent(text), false, run);
                 else genericMenu.AddDisabledItem(new GUIContent(text));
             }
-        }
 
-        // A window asked for by a menu item, which runs outside any drawing, opens on the next layout under the row.
-        private void Request(Action<Rect> window) {
-            pendingWindow = window;
-            InternalEditorUtility.RepaintAllViews();
-        }
-
-        private void OpenPendingWindow() {
-            if (pendingWindow == null || Event.current.type is not EventType.Layout) return;
-
-            var open = pendingWindow;
-            pendingWindow = null;
-            open(headerRect);
-        }
-
-        // The types of the object's GameObject, so the target can move to a sibling component, the one in use grayed out:
-        // the target starts over on the type picked, keeping nothing.
-        private void ShowChangeType(Rect under) {
-            var source = ((IUntypedTarget)ValueEntry.SmartValue).Object;
-            if (source == null) return;
-
-            var choices = TargetTypeUtils.ListChoices(source is Component component ? component.gameObject : source, string.Empty)
-                .Select(choice => new SearchChoice<(UnityEngine.Object Holder, Type Type)>(choice.Path, choice.Value,
-                    choice.Value.Type == typeof(T) && choice.Value.Holder == source ? "current" : null, choice.Icon, choice.LabelSearch, choice.FolderIcon));
-            ChoiceSearchWindow.Open(under, "Change Type", choices, ((UnityEngine.Object Holder, Type Type) choice) => {
-                NodeUtils.Run(Property, () => Property.ValueEntry.WeakSmartValue = TargetTypeUtils.Create(choice.Type, choice.Holder));
-            });
-        }
-
-        // The types of the object's GameObject that keep every node working, the others grayed out with the members they would lose:
-        // the target moves to one keeping its label and every node, such as to a type deriving from T, to add properties only it has.
-        private void ShowReplaceType(Rect under) {
-            if (((IUntypedTarget)ValueEntry.SmartValue).Object == null) return;
-
-            ChoiceSearchWindow.Open(under, "Replace Type", TargetTypeUtils.ListReplaceChoices(ValueEntry.SmartValue), ((UnityEngine.Object Holder, Type Type) choice) => {
-                NodeUtils.Run(Property, () => Property.ValueEntry.WeakSmartValue = TargetTypeUtils.Retarget(ValueEntry.SmartValue, choice.Type, choice.Holder, out _));
-            });
-        }
-
-        // The presets set up for T or a type T derives from, of the project and its packages; empty when there is none.
-        private void ShowPresets(Rect under) {
-            var choices = PresetUtils.Find<TransitionTargetPreset>()
-                .Where(preset => preset.target != null && preset.target.TargetType.IsAssignableFrom(typeof(T)))
-                .Select(preset => new SearchChoice<TransitionTargetPreset>(preset.name, preset));
-            ChoiceSearchWindow.Open(under, "Preset", choices, (TransitionTargetPreset preset) => NodeUtils.Run(Property, () => Apply(preset)));
-        }
-
-        // The preset's nodes replace the target's; set up for T or a base of it, they take a T as they are.
-        private void Apply(TransitionTargetPreset preset) {
-            Property.RecordForUndo($"Apply {preset.name}", true);
-            for (var i = 0; i < ValueEntry.ValueCount; i++) {
-                var target = ValueEntry.Values[i];
-                target.nodes.Clear();
-                foreach (var node in ((IUntypedTarget)PresetUtils.Copy(preset.target)).Nodes) target.nodes.Add((ITransitionNode<T>)node);
+            // A window asked for by a menu item, which runs outside any drawing, opens on the next layout under the row.
+            static void Request(TransitionTargetDrawer<T> @this, Action<Rect> window) {
+                @this.pendingWindow = window;
+                InternalEditorUtility.RepaintAllViews();
             }
 
-            ValueEntry.Values.ForceMarkDirty();
+            // The types of the object's GameObject, so the target can move to a sibling component, the one in use grayed out:
+            // the target starts over on the type picked, keeping nothing.
+            static void ShowChangeType(TransitionTargetDrawer<T> @this, Rect under) {
+                var source = ((IUntypedTarget)@this.ValueEntry.SmartValue).Object;
+                if (source == null) return;
+
+                var choices = TargetTypeUtils.ListChoices(source is Component component ? component.gameObject : source, string.Empty)
+                    .Select(choice => new SearchChoice<(UnityEngine.Object Holder, Type Type)>(choice.Path, choice.Value,
+                        choice.Value.Type == typeof(T) && choice.Value.Holder == source ? "current" : null, choice.Icon, choice.LabelSearch, choice.FolderIcon));
+                ChoiceSearchWindow.Open(under, "Change Type", choices, ((UnityEngine.Object Holder, Type Type) choice) => {
+                    NodeUtils.Run(@this.Property, () => {
+                        @this.Property.ValueEntry.WeakSmartValue = TargetTypeUtils.Create(choice.Type, choice.Holder);
+                    });
+                });
+            }
+
+            // The types of the object's GameObject that keep every node working, the others grayed out with the members they would lose:
+            // the target moves to one keeping its label and every node, such as to a type deriving from T, to add properties only it has.
+            static void ShowReplaceType(TransitionTargetDrawer<T> @this, Rect under) {
+                if (((IUntypedTarget)@this.ValueEntry.SmartValue).Object == null) return;
+
+                ChoiceSearchWindow.Open(under, "Replace Type", TargetTypeUtils.ListReplaceChoices(@this.ValueEntry.SmartValue), ((UnityEngine.Object Holder, Type Type) choice) => {
+                    NodeUtils.Run(@this.Property, () => {
+                        @this.Property.ValueEntry.WeakSmartValue = TargetTypeUtils.Retarget(@this.ValueEntry.SmartValue, choice.Type, choice.Holder, out _);
+                    });
+                });
+            }
+
+            // The presets set up for T or a type T derives from, of the project and its packages; empty when there is none.
+            static void ShowPresets(TransitionTargetDrawer<T> @this, Rect under) {
+                var choices = PresetUtils.Find<TransitionTargetPreset>()
+                    .Where(preset => preset.target != null && preset.target.TargetType.IsAssignableFrom(typeof(T)))
+                    .Select(preset => new SearchChoice<TransitionTargetPreset>(preset.name, preset));
+                ChoiceSearchWindow.Open(under, "Preset", choices, (TransitionTargetPreset preset) => NodeUtils.Run(@this.Property, () => Apply(@this, preset)));
+
+                // The preset's nodes replace the target's; set up for T or a base of it, they take a T as they are.
+                static void Apply(TransitionTargetDrawer<T> @this, TransitionTargetPreset preset) {
+                    @this.Property.RecordForUndo($"Apply {preset.name}", true);
+                    for (var i = 0; i < @this.ValueEntry.ValueCount; i++) {
+                        var target = @this.ValueEntry.Values[i];
+                        target.nodes.Clear();
+                        foreach (var node in ((IUntypedTarget)PresetUtils.Copy(preset.target)).Nodes) target.nodes.Add((ITransitionNode<T>)node);
+                    }
+
+                    @this.ValueEntry.Values.ForceMarkDirty();
+                }
+            }
         }
     }
 }
