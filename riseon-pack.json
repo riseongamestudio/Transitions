@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "riseongamestudio/Transitions",
+  "packages": [
+    {
+      "name": "com.riseon.transitions",
+      "path": ".",
+      "namespace": "RiseOn.Transitions"
+    }
+  ]
+}
