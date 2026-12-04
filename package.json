@@ -1,10 +1,10 @@
 {
   "name": "com.riseon.transitions",
-  "version": "0.2.1",
+  "version": "1.0.0",
   "displayName": "RiseOn Transitions",
   "description": "Transitions set up in the Inspector or in code, with relative effects mixed simultaneously in log space around one rest value per member, independent clocks, lifetime links, and modifiers for addition, multiplication, blend, rotation and axes over composable sources",
   "unity": "6000.3",
-  "documentationUrl": "https://github.com/riseongamestudio/Transitions/blob/v0.2.1/README.md",
+  "documentationUrl": "https://github.com/riseongamestudio/Transitions/blob/v1.0.0/README.md",
   "author": {
     "name": "RiseOn"
   },

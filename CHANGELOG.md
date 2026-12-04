@@ -6,6 +6,8 @@ Mọi thay đổi đáng kể của `com.riseon.transitions` được ghi ở đ
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-04
+
 ### Thêm
 
 - Trộn mọi hiệu ứng cùng lúc trong không gian log quanh một rest cho mỗi member:

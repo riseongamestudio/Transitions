@@ -59,7 +59,7 @@ registry OpenUPM với scope `com.annulusgames` và `com.cysharp` vào
     }
   ],
   "dependencies": {
-    "com.riseon.transitions": "0.2.1"
+    "com.riseon.transitions": "1.0.0"
   }
 }
 ```
